@@ -137,18 +137,26 @@ window.Auth = (() => {
     await listarPedidos();
   }
 
+  let qtdPedidosAcesso = 0;
+
+  /** Badge da topbar = pedidos de acesso + pedidos de folga pendentes (importador). */
+  function atualizarBadgeConta() {
+    const badge = $('conta-badge');
+    const total = qtdPedidosAcesso + (window.Importar ? window.Importar.qtdFolgaPendente() : 0);
+    badge.hidden = total === 0;
+    badge.textContent = total;
+  }
+
   async function listarPedidos() {
     try {
       const pedidos = await api('/api/auth/pedidos');
       const wrap = $('conta-pedidos-wrap');
-      const badge = $('conta-badge');
+      qtdPedidosAcesso = pedidos.length;
+      atualizarBadgeConta();
       if (!pedidos.length) {
         wrap.hidden = true;
-        badge.hidden = true;
         return;
       }
-      badge.hidden = false;
-      badge.textContent = pedidos.length;
       wrap.hidden = false;
       $('conta-pedidos').innerHTML = pedidos.map(p => `
         <div class="pedido-linha" data-pedido-id="${p.id}">
@@ -213,6 +221,7 @@ window.Auth = (() => {
     escala: 'a escala',
     profissionais: 'o cadastro',
     folgas: 'as folgas',
+    solicitacoes: 'os pedidos de folga do grupo',
     pagamentos: 'os pagamentos',
     contas: 'as contas',
     sistema: 'os dados',
@@ -244,6 +253,10 @@ window.Auth = (() => {
 
   function atualizacaoRemota(d) {
     if (d.recurso === 'contas') listarPedidos().catch(() => {}); // badge na topbar em tempo real
+    if (d.recurso === 'solicitacoes') {
+      window.Importar.atualizarFila(); // fila de folgas + badge (painel conta)
+      window.Importar.carregarDisponiveis(); // bolinhas ● da escala
+    }
     if (d.autor && d.autor !== (usuario ? usuario.nome : '')) {
       const rotulo = ROTULOS_RECURSO[d.recurso] || d.recurso;
       toast(`🔄 ${d.autor} alterou ${rotulo}`);
@@ -265,5 +278,5 @@ window.Auth = (() => {
     }
   }
 
-  return { aoArrancar, sessaoExpirou, usuario: () => usuario };
+  return { aoArrancar, sessaoExpirou, atualizarBadgeConta, usuario: () => usuario };
 })();

@@ -487,6 +487,259 @@ app.delete('/api/folgas/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Importador do grupo: modelo padrão + interpretação das respostas ----------
+// As profissionais respondem no grupo seguindo o modelo; o texto é colado no site,
+// interpretado aqui e aplicado: "vou pegar" vira pedido de folga (fila de aprovação),
+// "disponho" fica registrado como disponibilidade (informativo, guia a escala).
+
+const MESES_PT = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const RE_CAMPO = /\b(folgo|folga|pego|pegar|tirar|n(?:a|ã)o[\s-]?posso|disponho|dispon[ií]vel|dispon[ií]veis|posso|trabalho)\b\s*:?\s*/gi;
+const RE_DATA = /(?:dia\s*)?(\d{1,2})(?:\s*[/\-.]\s*(\d{1,2}))?(?:\s*[/\-.]\s*(\d{4}))?/g;
+
+function normalizaNome(s) {
+  return String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function diasDoMes(ano, mes1) { return new Date(ano, mes1, 0).getDate(); }
+
+/** Casa o texto digitado com um profissional ativo (exato → primeiro nome → começa com → contém). */
+function casaNomeProfissional(texto) {
+  const n = normalizaNome(String(texto).replace(/[*_~`]/g, ''));
+  if (!n) return null;
+  const ativos = db.all('SELECT id, nome FROM profissionais WHERE ativo = 1 ORDER BY nome');
+  for (const p of ativos) if (normalizaNome(p.nome) === n) return p;
+  let m = ativos.find(p => normalizaNome(p.nome).split(' ')[0] === n);
+  if (!m) m = ativos.find(p => normalizaNome(p.nome).startsWith(n));
+  if (!m && n.length >= 3) m = ativos.find(p => normalizaNome(p.nome).includes(n));
+  return m || null;
+}
+
+/** Sugere um nome parecido para a mensagem de erro. */
+function sugestaoNome(texto) {
+  const n = normalizaNome(texto);
+  if (!n) return null;
+  const ativos = db.all('SELECT nome FROM profissionais WHERE ativo = 1 ORDER BY nome');
+  return ativos.map(p => p.nome).find(nom => {
+    const nn = normalizaNome(nom);
+    return nn.startsWith(n.slice(0, 3)) || nn.includes(n);
+  }) || null;
+}
+
+/** Contexto de mês/ano para datas soltas (DD): cabeçalho do modelo, senão mês atual. */
+function contextoMesHeader(linha) {
+  const agora = new Date();
+  let ano = agora.getFullYear();
+  let mes = agora.getMonth() + 1;
+  const mNome = MESES_PT.findIndex((m, i) => linha.toLowerCase().includes(m));
+  if (mNome >= 0) mes = mNome + 1;
+  const mAno = /(\d{4})/.exec(linha);
+  if (mAno) ano = Number(mAno[1]);
+  const mNum = /(?:^|[^\d])(\d{1,2})\/(\d{4})(?:[^\d]|$)/.exec(linha);
+  if (mNum) { mes = Number(mNum[1]); ano = Number(mNum[2]); }
+  return { ano, mes };
+}
+
+function linhaEHeader(texto) {
+  const linhas = String(texto || '').split(/\r?\n/);
+  let contexto = null;
+  const out = [];
+  for (let i = 0; i < linhas.length; i++) {
+    const bruta = linhas[i].trim();
+    if (!bruta) continue;
+    // Cabeçalho do modelo (— Disponível: dezembro/2026 — ou semana 30/11 → 06/12 —).
+    // Aceita com ou sem os travessões, desde que a linha comece com "Disponível".
+    if (/^[—–\-]*\s*dispon[ií]vel/i.test(bruta)) { contexto = contextoMesHeader(bruta); continue; }
+    out.push({ n: i + 1, texto: bruta, contexto });
+  }
+  return out;
+}
+
+/** Interpreta uma linha do grupo: nome + campos folgo/disponho + erros apontados. */
+function interpretaLinha(linha) {
+  const resultado = { linha: linha.n, nome: '', prof_id: null, folgo: [], disponho: [], efeitos: {}, erros: [] };
+  const campos = [];
+  let m;
+  RE_CAMPO.lastIndex = 0;
+  while ((m = RE_CAMPO.exec(linha.texto))) {
+    campos.push({ chave: m[1].toLowerCase(), inicio: m.index, fim: RE_CAMPO.lastIndex });
+  }
+  if (!campos.length) {
+    resultado.nome = linha.texto.trim().replace(/[:—–\-_*~`]+$/, '').trim();
+    resultado.erros.push('nenhum campo reconhecido (use "folgo:" e/ou "disponho:")');
+    return resultado;
+  }
+  // Nome: texto antes do primeiro campo, sem separadores/-espaços pendurados
+  const nomeTexto = linha.texto.slice(0, campos[0].inicio).trim().replace(/[:—–\-_*~`]+$/, '').trim();
+  const prof = casaNomeProfissional(nomeTexto);
+  if (!prof) {
+    const sug = sugestaoNome(nomeTexto);
+    resultado.nome = nomeTexto || '(sem nome)';
+    resultado.erros.push(sug ? `nome "${nomeTexto}" não encontrada — será que é ${sug}?` : `nome "${nomeTexto}" não encontrada no cadastro`);
+    return resultado;
+  }
+  resultado.nome = prof.nome;
+  resultado.prof_id = prof.id;
+
+  const contexto = linha.contexto || contextoMesHeader('');
+  for (let c = 0; c < campos.length; c++) {
+    const fim = c + 1 < campos.length ? campos[c + 1].inicio : linha.texto.length;
+    const trecho = linha.texto.slice(campos[c].fim, fim);
+    const ehFolga = /^(folgo|folga|pego|pegar|tirar|n(?:a|ã)o[\s-]?posso)$/.test(campos[c].chave);
+    const alvo = ehFolga ? resultado.folgo : resultado.disponho;
+    let dm;
+    RE_DATA.lastIndex = 0;
+    while ((dm = RE_DATA.exec(trecho))) {
+      const dd = Number(dm[1]);
+      let mes = dm[2] ? Number(dm[2]) : contexto.mes;
+      const ano = dm[3] ? Number(dm[3]) : contexto.ano;
+      if (mes < 1 || mes > 12 || dd < 1 || dd > diasDoMes(ano, mes)) {
+        resultado.erros.push(`data inválida: "${dm[0].trim()}" (linha ${linha.n})`);
+        continue;
+      }
+      const iso = `${ano}-${String(mes).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      if (!alvo.includes(iso)) alvo.push(iso);
+    }
+  }
+  // Contradição na mesma linha: mesmo dia como folga e disponível
+  for (const d of resultado.folgo) {
+    if (resultado.disponho.includes(d)) {
+      resultado.erros.push(`o dia ${d} aparece como folga E disponível na mesma linha — decida um`);
+    }
+  }
+  resultado.folgo.sort();
+  resultado.disponho.sort();
+  return resultado;
+}
+
+function hojeIsoServer() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Efeito de cada intenção contra o estado atual do banco (para o preview). */
+function efeitosDaLinha(linha) {
+  const efeitos = {};
+  for (const iso of linha.folgo) {
+    const pend = db.all("SELECT id FROM solicitacoes WHERE prof_id = ? AND data = ? AND tipo = 'folga' AND status = 'pendente'", [linha.prof_id, iso]);
+    const ativa = db.all('SELECT id FROM folgas WHERE prof_id = ? AND data = ?', [linha.prof_id, iso]);
+    efeitos['folga:' + iso] = ativa.length ? 'já-cadastrada' : pend.length ? 'já-pendente' : 'novo-pedido';
+  }
+  for (const iso of linha.disponho) {
+    const pend = db.all("SELECT id FROM solicitacoes WHERE prof_id = ? AND data = ? AND tipo = 'folga' AND status = 'pendente'", [linha.prof_id, iso]);
+    const ativa = db.all('SELECT id FROM folgas WHERE prof_id = ? AND data = ?', [linha.prof_id, iso]);
+    efeitos['disp:' + iso] = pend.length ? 'cancela-pendente' : ativa.length ? 'cancela-folga-ativa' : 'nova-disponibilidade';
+  }
+  linha.efeitos = efeitos;
+  return linha;
+}
+
+function interpretaTexto(texto) {
+  const linhas = linhaEHeader(texto).map(l => efeitosDaLinha(interpretaLinha(l)));
+  return linhas;
+}
+
+/** GET /api/importar/modelo?escopo=semana|mes&ref=YYYY-MM-DD → texto do modelo pro grupo. */
+app.get('/api/importar/modelo', (req, res) => {
+  const escopo = req.query.escopo === 'mes' ? 'mes' : 'semana';
+  const ref = /^\d{4}-\d{2}-\d{2}$/.test(req.query.ref || '') ? req.query.ref : hojeIsoServer();
+  const ativos = db.all('SELECT nome FROM profissionais WHERE ativo = 1 ORDER BY nome');
+  let cab;
+  if (escopo === 'semana') {
+    const seg = mondayOfLocal(ref);
+    const dom = addDaysLocal(fmtData(seg), 6);
+    cab = `— Disponível: semana ${fmtData(seg).slice(8, 10)}/${fmtData(seg).slice(5, 7)} → ${fmtData(dom).slice(8, 10)}/${fmtData(dom).slice(5, 7)} —`;
+  } else {
+    const d = new Date(ref + 'T12:00:00');
+    cab = `— Disponível: ${MESES_PT[d.getMonth()]}/${d.getFullYear()} —`;
+  }
+  const corpo = ativos.map(p => `${p.nome} — folgo: __ · disponho: __`).join('\n');
+  res.json({ texto: `${cab}\n${corpo}` });
+});
+
+/** POST /api/importar { texto } → preview interpretado (sem aplicar). */
+app.post('/api/importar', (req, res) => {
+  const { texto } = req.body || {};
+  if (!texto || !String(texto).trim()) return res.status(400).json({ erro: 'Cole o texto do grupo primeiro.' });
+  res.json({ linhas: interpretaTexto(texto) });
+});
+
+/** POST /api/importar/aplicar { texto } → aplica o que é válido. */
+app.post('/api/importar/aplicar', (req, res) => {
+  const { texto } = req.body || {};
+  if (!texto || !String(texto).trim()) return res.status(400).json({ erro: 'Cole o texto do grupo primeiro.' });
+  const linhas = interpretaTexto(texto);
+  const resumo = { pedidos: 0, disponiveis: 0, canceladas: 0, ignoradas: 0 };
+  for (const linha of linhas) {
+    if (!linha.prof_id) { resumo.ignoradas++; continue; }
+    for (const iso of linha.folgo) {
+      const e = linha.efeitos['folga:' + iso];
+      if (e === 'novo-pedido') {
+        db.run("INSERT INTO solicitacoes (prof_id, data, tipo, status, criado_em) VALUES (?, ?, 'folga', 'pendente', ?)", [linha.prof_id, iso, db.nowIso()]);
+        resumo.pedidos++;
+      } else resumo.ignoradas++;
+    }
+    for (const iso of linha.disponho) {
+      const e = linha.efeitos['disp:' + iso];
+      if (e === 'cancela-pendente') {
+        db.run("UPDATE solicitacoes SET status = 'recusada', resolvida_em = ?, resolvida_por = ? WHERE prof_id = ? AND data = ? AND tipo = 'folga' AND status = 'pendente'", [db.nowIso(), 'importador: disponibilidade declarada', linha.prof_id, iso]);
+        resumo.canceladas++;
+      } else if (e === 'cancela-folga-ativa') {
+        db.run('DELETE FROM folgas WHERE prof_id = ? AND data = ?', [linha.prof_id, iso]);
+        resumo.canceladas++;
+      }
+      // "disponho" é sempre registrado como disponibilidade (com dedupe), mesmo ao cancelar folga
+      const ja = db.all("SELECT id FROM solicitacoes WHERE prof_id = ? AND data = ? AND tipo = 'disponivel' AND status = 'registrada'", [linha.prof_id, iso]);
+      if (!ja.length) {
+        db.run("INSERT INTO solicitacoes (prof_id, data, tipo, status, criado_em) VALUES (?, ?, 'disponivel', 'registrada', ?)", [linha.prof_id, iso, db.nowIso()]);
+        resumo.disponiveis++;
+      }
+    }
+  }
+  db.logAuditoria('sistema', 'importar', `Importador do grupo aplicado por ${nomeAutor(req)}: ${resumo.pedidos} pedido(s) de folga, ${resumo.disponiveis} disponibilidade(s), ${resumo.canceladas} cancelamento(s)`);
+  emitirDados('solicitacoes', nomeAutor(req));
+  resumo.canceladas > 0 && emitirDados('folgas', nomeAutor(req));
+  res.json(resumo);
+});
+
+/** GET /api/solicitacoes[?status=pendente] → fila de pedidos de folga (com nome). */
+app.get('/api/solicitacoes', (req, res) => {
+  const sql = `SELECT s.id, s.prof_id, p.nome, s.data, s.tipo, s.status, s.criado_em, s.resolvida_por
+               FROM solicitacoes s JOIN profissionais p ON p.id = s.prof_id`;
+  const rows = req.query.status
+    ? db.all(`${sql} WHERE s.status = ? ORDER BY s.data`, [String(req.query.status)])
+    : db.all(`${sql} ORDER BY s.status = 'pendente' DESC, s.data`);
+  res.json(rows);
+});
+
+/** POST /api/solicitacoes/:id/aprovar → vira folga de verdade (e limpa célula escalada). */
+app.post('/api/solicitacoes/:id/aprovar', (req, res) => {
+  const row = db.all('SELECT id, prof_id, data, status FROM solicitacoes WHERE id = ?', [Number(req.params.id)]);
+  if (!row.length) return res.status(404).json({ erro: 'Solicitação não encontrada.' });
+  if (row[0].status !== 'pendente') return res.status(409).json({ erro: 'Esta solicitação não está mais pendente.' });
+  db.run("UPDATE solicitacoes SET status = 'aprovada', resolvida_em = ?, resolvida_por = ? WHERE id = ?", [db.nowIso(), nomeAutor(req), row[0].id]);
+  db.run('INSERT OR IGNORE INTO folgas (prof_id, data, criado_em) VALUES (?, ?, ?)', [row[0].prof_id, row[0].data, db.nowIso()]);
+  // Se a profissional estava escalada nesse dia, tira a célula (preenche o espaço via Balancear)
+  db.run('UPDATE escala SET prof_t1 = NULL WHERE data = ? AND prof_t1 = ?', [row[0].data, row[0].prof_id]);
+  db.run('UPDATE escala SET prof_t2 = NULL WHERE data = ? AND prof_t2 = ?', [row[0].data, row[0].prof_id]);
+  const p = db.all('SELECT nome FROM profissionais WHERE id = ?', [row[0].prof_id]);
+  db.logAuditoria('profissional', 'editar', `Folga aprovada via importador: ${p[0] ? p[0].nome : row[0].prof_id}, ${row[0].data} (por ${nomeAutor(req)})`);
+  emitirDados('folgas', nomeAutor(req));
+  emitirDados('solicitacoes', nomeAutor(req));
+  emitirDados('escala', nomeAutor(req)); // a célula escalada (se houvesse) foi limpa
+  res.json({ ok: true });
+});
+
+/** POST /api/solicitacoes/:id/rejeitar → recusa o pedido. */
+app.post('/api/solicitacoes/:id/rejeitar', (req, res) => {
+  const row = db.all('SELECT id, status FROM solicitacoes WHERE id = ?', [Number(req.params.id)]);
+  if (!row.length) return res.status(404).json({ erro: 'Solicitação não encontrada.' });
+  if (row[0].status !== 'pendente') return res.status(409).json({ erro: 'Esta solicitação não está mais pendente.' });
+  db.run("UPDATE solicitacoes SET status = 'recusada', resolvida_em = ?, resolvida_por = ? WHERE id = ?", [db.nowIso(), nomeAutor(req), row[0].id]);
+  db.logAuditoria('sistema', 'solicitacao', `Pedido de folga recusado por ${nomeAutor(req)} (id ${row[0].id})`);
+  emitirDados('solicitacoes', nomeAutor(req));
+  res.json({ ok: true });
+});
+
 // ---------- Escala ----------
 
 /**

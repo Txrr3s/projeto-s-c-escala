@@ -223,7 +223,7 @@ label.field {
   color: var(--text-soft);
 }
 
-input, select {
+input, select, textarea {
   font: inherit;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -233,7 +233,9 @@ input, select {
   outline: none;
 }
 
-input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+textarea { resize: vertical; }
+
+input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 
 .form-row {
   display: flex;
@@ -873,3 +875,36 @@ body {
   gap: 8px;
   font-size: 0.92rem;
 }
+
+/* ===== Importador do grupo (importar.js) ===== */
+.modal-importar { max-width: 680px; }
+
+.importar-ajuda { font-size: 0.9rem; }
+.importar-ajuda summary { cursor: pointer; color: var(--primary); font-weight: 600; }
+.importar-ajuda ul { margin: 8px 0 4px 20px; display: flex; flex-direction: column; gap: 6px; color: var(--text-soft); }
+.importar-ajuda code { background: var(--primary-soft); padding: 1px 5px; border-radius: 5px; font-size: 0.85em; }
+
+.imp-resumo {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  font-size: 0.9rem;
+  margin-bottom: 10px;
+}
+
+.imp-linha {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+}
+.imp-linha.imp-ok { border-left-color: var(--green); }
+.imp-linha.imp-atencao { border-left-color: var(--amber); }
+.imp-linha.imp-erro { border-left-color: var(--red); background: var(--red-soft); }
+.imp-linha-cab { margin-bottom: 4px; }
+.imp-erro-msg { color: var(--red); font-size: 0.85rem; }
+
+/* Bolinha de disponibilidade informada no grupo (dica na célula de data da escala) */
+.disp-hint { color: var(--green); font-size: 0.75em; vertical-align: middle; cursor: help; }

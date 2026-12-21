@@ -46,6 +46,7 @@
           <button class="btn" id="btn-periodo-proximo" title="Próximo período">Próximo ›</button>
           <button class="btn" id="btn-balancear" title="Preenche automaticamente apenas as células vazias da semana atual, equilibrando os turnos">⚖️ Balancear semana</button>
           <button class="btn" id="btn-copiar-semana" title="Copia a escala da semana anterior para esta">📋 Copiar semana anterior</button>
+          <button class="btn" id="btn-importar" title="Importa a disponibilidade/folga que as profissionais mandaram no grupo (modelo padrão)">📥 Importar do grupo</button>
           <button class="btn btn-primary" id="btn-exportar-escala" title="Exporta a escala de um mês ou semana específica">⬇ Exportar escala</button>
         </div>
       </div>
@@ -322,6 +323,39 @@
     </div>
   </div>
 
+  <!-- Modal: importar do grupo (modelo padrão + colar a resposta) -->
+  <div class="modal-overlay" id="modal-importar" hidden>
+    <div class="modal modal-importar" role="dialog" aria-modal="true" aria-labelledby="modal-importar-titulo">
+      <div class="modal-header">
+        <h3 id="modal-importar-titulo">📥 Importar do grupo</h3>
+        <button class="btn btn-sm" id="modal-importar-fechar" title="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <details class="importar-ajuda">
+          <summary>Como o sistema lê o texto</summary>
+          <ul>
+            <li><strong>Uma linha por profissional</strong> — o nome antes dos campos é comparado com o cadastro (nome completo, primeiro nome ou começo; acento e maiúscula não importam).</li>
+            <li><strong>Campos aceitos:</strong> <code>folgo:</code>, <code>folga:</code>, <code>pego:</code>, <code>não posso:</code>, <code>disponho:</code>, <code>posso:</code>, <code>trabalho:</code> — os dois-pontos são opcionais.</li>
+            <li><strong>Datas:</strong> <code>24</code>, <code>24/12</code>, <code>24/12/2026</code> ou <code>dia 24</code>, separadas por vírgula, espaço ou "e". Sem mês, usa o mês do cabeçalho do modelo (ou o mês atual).</li>
+            <li><strong>"folgo/vou pegar"</strong> → pedido de folga, entra na fila de aprovação (painel 👤). <strong>"disponho"</strong> → disponibilidade registrada (aparece como bolinha ● na tabela da escala; se cancelar uma folga pendente/ativa, ela é cancelada).</li>
+            <li>Nome desconhecido ou data inválida viram erro apontado com o número da linha — nada é aplicado sem você confirmar no preview.</li>
+          </ul>
+        </details>
+        <div class="form-row mt-12">
+          <button class="btn" id="importar-modelo-semana" title="Gera o modelo desta semana (com os nomes já preenchidos) para colar no grupo">🗓️ Modelo da semana</button>
+          <button class="btn" id="importar-modelo-mes" title="Gera o modelo deste mês (com os nomes já preenchidos) para colar no grupo">📅 Modelo do mês</button>
+          <button class="btn" id="importar-copiar" title="Copia o texto abaixo para enviar no grupo">📋 Copiar</button>
+          <button class="btn btn-primary" id="importar-interpretar" title="Lê o texto colado e mostra o que será feito, linha a linha">🔍 Interpretar</button>
+          <button class="btn btn-primary" id="importar-aplicar" disabled title="Aplica o que foi interpretado no preview">✅ Aplicar</button>
+        </div>
+        <label class="field mt-12">Texto colado do grupo
+          <textarea id="importar-texto" rows="8" placeholder="Cole aqui o texto do grupo — ou gere um modelo acima, mande no grupo e cole a resposta quando voltar"></textarea>
+        </label>
+        <div id="importar-preview" class="mt-12"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- Gate de login (tela cheia; visível até autenticar) -->
   <div class="login-overlay" id="login-overlay">
     <div class="login-card">
@@ -382,6 +416,11 @@
           <div id="conta-pedidos"></div>
         </div>
 
+        <div id="conta-solicitacoes-wrap" hidden>
+          <h4 class="conta-secao">Folgas do grupo — aguardando aprovação</h4>
+          <div id="conta-solicitacoes"></div>
+        </div>
+
         <h4 class="conta-secao">Alterar senha</h4>
         <form id="form-senha">
           <div class="form-row">
@@ -433,6 +472,7 @@
   <script src="/vendor/chart.js/chart.umd.js"></script>
   <script src="/auth.js"></script>
   <script src="/app.js"></script>
+  <script src="/importar.js"></script>
   <script src="/cadastro.js"></script>
   <script src="/financas.js"></script>
   <script src="/exportacao.js"></script>

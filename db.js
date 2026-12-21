@@ -72,7 +72,22 @@ CREATE TABLE IF NOT EXISTS contas (
   aprovado_em     TEXT
 );
 
+-- Solicitações importadas do grupo (modelo padrão): "vou pegar" vira pedido
+-- de folga (pendente → aprovada/recusada); "disponho" fica registrada (informativo).
+CREATE TABLE IF NOT EXISTS solicitacoes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  prof_id     INTEGER NOT NULL REFERENCES profissionais(id) ON DELETE CASCADE,
+  data        TEXT NOT NULL,             -- YYYY-MM-DD
+  tipo        TEXT NOT NULL,             -- folga | disponivel
+  status      TEXT NOT NULL,             -- pendente | aprovada | recusada | registrada
+  criado_em   TEXT NOT NULL,
+  resolvida_em TEXT,
+  resolvida_por TEXT NOT NULL DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_contas_status ON contas(status);
+CREATE INDEX IF NOT EXISTS idx_solic_prof ON solicitacoes(prof_id);
+CREATE INDEX IF NOT EXISTS idx_solic_status ON solicitacoes(status);
 
 CREATE INDEX IF NOT EXISTS idx_escala_data ON escala(data);
 CREATE INDEX IF NOT EXISTS idx_pag_semana ON pagamentos(semana_ref);

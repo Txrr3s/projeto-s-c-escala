@@ -8,6 +8,7 @@ window.App = {
   semanaAtual: mondayOf(new Date()), // segunda-feira da semana exibida (Date)
   mesAtual: new Date(new Date().getFullYear(), new Date().getMonth(), 1), // 1º dia do mês exibido
   vistaEscala: 'mes',        // visão principal da aba Escala: 'mes' | 'semana'
+  disponiveisPorData: new Map(), // YYYY-MM-DD -> [nomes] — disponibilidade informada no grupo (importar.js); só dica visual
   toastTimer: null,
 };
 
@@ -36,6 +37,14 @@ function fmtBR(iso) {
   if (!iso) return '';
   const [y, m, d] = iso.split('-');
   return `${d}/${m}/${y}`;
+}
+
+// Dica visual: quem informou disponibilidade para o dia no grupo (importador).
+// Não bloqueia nada — é só referência para quem monta a escala (App.disponiveisPorData).
+function hintDisponibilidade(iso) {
+  const nomes = App.disponiveisPorData.get(iso);
+  if (!nomes || !nomes.length) return '';
+  return ` <span class="disp-hint" title="Disponibilidade informada no grupo: ${escapeHtml(nomes.join(', '))}">●</span>`;
 }
 
 const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
@@ -289,7 +298,7 @@ async function renderizarEscalaSemanal() {
     rows += `
       <tr class="${iso === hoje ? 'row-hoje' : ''}">
         <td class="${fds ? 'fim-de-semana' : ''}">${DIAS_SEMANA[dow]}</td>
-        <td class="${fds ? 'fim-de-semana' : ''}">${fmtBR(iso)}</td>
+        <td class="${fds ? 'fim-de-semana' : ''}">${fmtBR(iso)}${hintDisponibilidade(iso)}</td>
         ${celulaEscala(iso, iso < hoje)}
       </tr>`;
   }
@@ -337,7 +346,7 @@ async function renderizarEscalaMensal() {
       <tr class="${iso === hoje ? 'row-hoje' : ''}">
         ${celulaSemana}
         <td class="${fds ? 'fim-de-semana' : ''}">${DIAS_SEMANA[dow]}</td>
-        <td class="${fds ? 'fim-de-semana' : ''}">${fmtBR(iso)}</td>
+        <td class="${fds ? 'fim-de-semana' : ''}">${fmtBR(iso)}${hintDisponibilidade(iso)}</td>
         ${celulaEscala(iso, iso < hoje)}
       </tr>`;
     });
@@ -930,8 +939,10 @@ document.getElementById('btn-tema').addEventListener('click', () => {
 /** Carrega os dados do app — chamado pelo auth.js após login bem-sucedido. */
 async function carregarDadosDoApp() {
   try { await carregarFolgas(); } catch (e) { toast('Erro ao carregar folgas: ' + e.message, 'erro'); }
+  try { await window.Importar.carregarDisponiveis(); } catch { /* não bloqueia */ }
   carregarEscala();
   atualizarAvisoPendencias();
+  window.Importar.atualizarFila(); // badge + fila de pedidos de folga na conta
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
