@@ -1,5 +1,6 @@
 /* ===== Design system estilo Figma (tema claro) ===== */
 :root {
+  color-scheme: light;
   --bg: #f5f6f8;
   --surface: #ffffff;
   --surface-2: #fafafa;
@@ -23,6 +24,9 @@
   --purple-soft: #f1ecfe;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 12px rgba(0, 0, 0, 0.05);
+  --toast-fundo: #1e1e1e;
+  /* Transição padrão de cores/superfícies — dá suavidade ao tema e aos hovers */
+  --trans: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
   font-size: 15px;
 }
 
@@ -38,7 +42,7 @@ body {
 /* ===== Topbar ===== */
 .topbar {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1fr auto;
   align-items: center;
   gap: 16px;
   padding: 14px 24px;
@@ -158,10 +162,11 @@ h2.section-title {
   font-size: 0.875rem;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.12s ease, box-shadow 0.15s ease;
 }
 
 .btn:hover { background: var(--bg); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
 
 .btn-primary {
   background: var(--primary);
@@ -262,7 +267,7 @@ table.data td {
 
 table.data tr:last-child td { border-bottom: none; }
 
-table.data tr:hover td { background: #fafafa; }
+table.data tr:hover td { background: var(--surface-2); }
 
 /* ===== Tabela de escala ===== */
 table.escala td.fim-de-semana { background: var(--gray-soft); }
@@ -353,7 +358,7 @@ select.celula-escala.vazio { color: var(--text-soft); }
 }
 
 .toast-msg {
-  background: #1e1e1e;
+  background: var(--toast-fundo);
   color: #fff;
   padding: 10px 16px;
   border-radius: 8px;
@@ -502,4 +507,127 @@ input[type="checkbox"] { accent-color: var(--primary); width: 15px; height: 15px
   letter-spacing: 0.05em;
   color: var(--text-soft);
   margin-bottom: 8px;
+}
+
+/* ===== Tema escuro (ativado por <html data-theme="escuro">) ===== */
+html[data-theme="escuro"] {
+  color-scheme: dark;
+  --bg: #101014;
+  --surface: #1a1a21;
+  --surface-2: #22222b;
+  --border: #30303a;
+  --text: #ececf1;
+  --text-soft: #9b9ba8;
+  --primary: #8f7bff;
+  --primary-dark: #a78bfa;
+  --primary-soft: #262038;
+  --green: #2dd4a0;
+  --green-soft: #12332a;
+  --red: #ff6b6e;
+  --red-soft: #3a1e21;
+  --amber: #e0a83c;
+  --amber-soft: #372c14;
+  --gray-soft: #26262e;
+  --hoje: #ffae00;
+  --blue: #5ea3f7;
+  --blue-soft: #16273f;
+  --purple: #a78bfa;
+  --purple-soft: #251f3d;
+  --toast-fundo: #2c2c36;
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* No escuro, hover de superfícies clareia em vez de escurecer */
+html[data-theme="escuro"] .btn:hover,
+html[data-theme="escuro"] .tab-btn:hover,
+html[data-theme="escuro"] .vista-btn:hover:not(.active) { background: var(--surface-2); }
+
+/* Linha de "hoje" continua laranja vibrante; texto escuro por cima para legibilidade.
+   O select precisa de regra própria: a regra global input/select { color: var(--text) } vence herança. */
+html[data-theme="escuro"] table.escala tr.row-hoje td,
+html[data-theme="escuro"] table.escala tr.row-hoje select.celula-escala { color: #1e1e1e; }
+
+/* ===== Botão de tema (sol/lua) ===== */
+.topbar-acoes { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+
+.btn-tema {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.btn-tema.pop { animation: tema-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes tema-pop {
+  0% { transform: scale(0.5) rotate(-90deg); }
+  60% { transform: scale(1.15) rotate(8deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* ===== Animações e micro-interações ===== */
+
+/* Troca de aba: o painel novo entra deslizando/surgindo */
+.tab-panel.active { animation: painel-in 0.28s ease both; }
+
+@keyframes painel-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Cartões e KPIs ganham elevação ao passar o mouse */
+.card, .kpi {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.card:hover, .kpi:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.07), 0 10px 26px rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme="escuro"] .card:hover,
+html[data-theme="escuro"] .kpi:hover {
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5), 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+/* Modais: overlay esfumece e a caixa entra com leve "mola" */
+.modal-overlay { animation: overlay-in 0.18s ease; }
+.modal { animation: modal-in 0.26s cubic-bezier(0.34, 1.45, 0.64, 1) both; }
+
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Abas respondem ao clique com um encolhimento rápido */
+.tab-btn:active, .vista-btn:active { transform: scale(0.96); }
+
+/* Foco visível para navegação por teclado */
+.btn:focus-visible, .tab-btn:focus-visible, .vista-btn:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Fundo com profundidade sutil atrás do conteúdo */
+body {
+  background-image: radial-gradient(1100px 480px at 88% -10%, var(--primary-soft), transparent 62%);
+  background-attachment: fixed;
+}
+
+/* Respeita quem prefere menos movimento */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

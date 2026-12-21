@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Projeto S.C — Agenda de Profissionais</title>
+  <script>
+    // Aplica o tema salvo antes da primeira pintura (evita "flash" do tema errado)
+    try { if (localStorage.getItem('sc-tema') === 'escuro') document.documentElement.setAttribute('data-theme', 'escuro'); } catch (e) {}
+  </script>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="stylesheet" href="/style.css" />
 </head>
@@ -20,6 +24,9 @@
       <button class="tab-btn" data-tab="financas">Finanças</button>
       <button class="tab-btn" data-tab="exportacao">Exportação</button>
     </nav>
+    <div class="topbar-acoes">
+      <button class="btn btn-tema" id="btn-tema" title="Usar tema escuro" aria-label="Alternar entre tema claro e escuro">🌙</button>
+    </div>
   </header>
 
   <main>

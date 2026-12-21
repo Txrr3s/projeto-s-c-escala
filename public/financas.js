@@ -56,6 +56,24 @@ async function renderizarFinancas() {
 }
 
 // ---------- KPIs ----------
+// Anima o valor de um KPI de 0 até o alvo (micro-interação ao montar a aba)
+function animarKpi(el, alvo, formatar) {
+  if (!el) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = formatar(alvo);
+    return;
+  }
+  const dur = 550;
+  const inicio = performance.now();
+  function passo(agora) {
+    const t = Math.min(1, (agora - inicio) / dur);
+    const eased = 1 - Math.pow(1 - t, 3); // ease-out cúbico
+    el.textContent = formatar(alvo * eased);
+    if (t < 1) requestAnimationFrame(passo);
+  }
+  requestAnimationFrame(passo);
+}
+
 function renderizarKpis(linhas) {
   const totalTurnos = linhas.reduce((s, l) => s + l.total, 0);
   const totalDevido = linhas.reduce((s, l) => s + l.deve, 0);
@@ -80,6 +98,12 @@ function renderizarKpis(linhas) {
       <div class="kpi-label">Em aberto</div>
       <div class="kpi-value" style="color: ${emAberto > 0 ? 'var(--red)' : 'var(--green)'};">${fmtMoeda(emAberto)}</div>
     </div>`;
+
+  const vals = box.querySelectorAll('.kpi-value');
+  animarKpi(vals[0], totalTurnos, v => String(Math.round(v)));
+  animarKpi(vals[1], totalDevido, v => fmtMoeda(v));
+  animarKpi(vals[2], totalPago, v => fmtMoeda(v));
+  animarKpi(vals[3], emAberto, v => fmtMoeda(v));
 }
 
 // ---------- Tabela de fechamento ----------
@@ -218,6 +242,11 @@ function desenharGrafico(dados) {
   const canvas = document.getElementById('grafico-canvas');
   if (graficoChart) { graficoChart.destroy(); graficoChart = null; }
 
+  // Cores de texto/grades acompanham o tema atual (claro/escuro)
+  const cssVars = getComputedStyle(document.documentElement);
+  const corTexto = (cssVars.getPropertyValue('--text-soft') || '#6b7280').trim();
+  const corGrade = (cssVars.getPropertyValue('--border') || '#e4e6eb').trim();
+
   const metricaValor = document.getElementById('grafico-metrica').value === 'valor';
   graficoChart = new Chart(canvas, {
     type: 'bar',
@@ -247,11 +276,17 @@ function desenharGrafico(dados) {
         },
       },
       scales: {
+        x: {
+          ticks: { color: corTexto },
+          grid: { color: corGrade },
+        },
         y: {
           beginAtZero: true,
           ticks: {
+            color: corTexto,
             callback: (v) => metricaValor ? fmtMoeda(v) : v,
           },
+          grid: { color: corGrade },
         },
       },
     },

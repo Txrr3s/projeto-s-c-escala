@@ -748,9 +748,38 @@ function configurarDataTopbar() {
   el.textContent = s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+// ---------- Tema claro/escuro ----------
+function temaAtual() {
+  return document.documentElement.getAttribute('data-theme') === 'escuro' ? 'escuro' : 'claro';
+}
+
+function aplicarTema(tema, animar) {
+  const html = document.documentElement;
+  if (tema === 'escuro') html.setAttribute('data-theme', 'escuro');
+  else html.removeAttribute('data-theme');
+  try { localStorage.setItem('sc-tema', tema); } catch (e) { /* storage indisponível */ }
+
+  const btn = document.getElementById('btn-tema');
+  if (btn) {
+    btn.textContent = tema === 'escuro' ? '☀️' : '🌙';
+    btn.title = tema === 'escuro' ? 'Usar tema claro (branco)' : 'Usar tema escuro';
+    if (animar) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
+  }
+
+  // O gráfico usa as cores do tema: redesenha se a aba Finanças estiver visível
+  if (typeof renderizarGrafico === 'function' && document.getElementById('panel-financas').classList.contains('active')) {
+    renderizarGrafico();
+  }
+}
+
+document.getElementById('btn-tema').addEventListener('click', () => {
+  aplicarTema(temaAtual() === 'escuro' ? 'claro' : 'escuro', true);
+});
+
 // ---------- Bootstrap ----------
 document.addEventListener('DOMContentLoaded', async () => {
   configurarDataTopbar();
+  aplicarTema(temaAtual(), false); // sincroniza o botão com o tema salvo (o <head> já aplicou a atributo)
   // Pré-preenche campos de data da exportação (mês atual)
   prepararExportacao();
   try { await carregarFolgas(); } catch (e) { toast('Erro ao carregar folgas: ' + e.message, 'erro'); }
