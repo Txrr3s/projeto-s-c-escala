@@ -123,10 +123,26 @@ function badgeIndicador(diff, singular, plural) {
   return `<span class="badge badge-periodo passado">${n} ${plural} atrás</span>`;
 }
 
-// Períodos passados ficam somente leitura (requisito: semanas/meses que já passaram não são editáveis)
-function periodoBloqueado() {
-  if (App.vistaEscala === 'mes') return diffMeses(App.mesAtual) < 0;
-  return diffSemanas(App.semanaAtual) < 0;
+// Dias que já passaram ficam somente leitura (requisito), DIA A DIA:
+// no mês/semana atual, os dias anteriores a hoje não são editáveis; hoje em diante, sim.
+function hojeIso() { return fmtDateISO(new Date()); }
+function isoPassado(iso) { return iso < hojeIso(); } // em YYYY-MM-DD a comparação lexicográfica é cronológica
+
+// Estado do período exibido: 'aberto' (nenhum dia passou), 'parcial' (alguns) ou 'encerrado' (todos)
+function estadoPeriodoEscala() {
+  const hoje = hojeIso();
+  let total = 0, passados = 0;
+  if (App.vistaEscala === 'mes') {
+    const ano = App.mesAtual.getFullYear();
+    const mes = App.mesAtual.getMonth();
+    const qtd = new Date(ano, mes + 1, 0).getDate();
+    for (let i = 0; i < qtd; i++) { total++; if (fmtDateISO(new Date(ano, mes, 1 + i)) < hoje) passados++; }
+  } else {
+    for (let i = 0; i < 7; i++) { total++; if (fmtDateISO(addDays(App.semanaAtual, i)) < hoje) passados++; }
+  }
+  if (passados === 0) return 'aberto';
+  if (passados === total) return 'encerrado';
+  return 'parcial';
 }
 
 async function carregarEscala() {
@@ -218,20 +234,24 @@ function atualizarControlesEscala() {
 
   const nota = document.getElementById('escala-nota');
   if (nota) {
-    nota.textContent = periodoBloqueado()
-      ? '🔒 Período encerrado — somente leitura. Semanas/meses que já passaram não podem mais ser editados.'
-      : 'Selecione o profissional em cada célula para agendar; deixe vazio para remover. Salvamento automático.';
+    const estado = estadoPeriodoEscala();
+    nota.textContent = estado === 'aberto'
+      ? 'Selecione o profissional em cada célula para agendar; deixe vazio para remover. Salvamento automático.'
+      : estado === 'parcial'
+        ? '🔒 Dias que já passaram ficam somente leitura; da hoje em diante é editável.'
+        : '🔒 Período encerrado — somente leitura. Semanas/meses que já passaram não podem mais ser editados.';
   }
 }
 
 function celulaEscala(iso, bloqueado) {
+  const title = bloqueado ? ' title="Dia que já passou — somente leitura"' : '';
   return `
-        <td data-dia="${iso}" data-turno="1">
+        <td data-dia="${iso}" data-turno="1"${title}>
           <select class="celula-escala" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
             ${opcoesProfissionais(null, iso)}
           </select>
         </td>
-        <td data-dia="${iso}" data-turno="2">
+        <td data-dia="${iso}" data-turno="2"${title}>
           <select class="celula-escala" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
             ${opcoesProfissionais(null, iso)}
           </select>
@@ -243,8 +263,7 @@ async function renderizarEscalaSemanal() {
   document.getElementById('escala-thead').innerHTML = theadSemanal();
   const tbody = document.getElementById('escala-tbody');
   const monday = App.semanaAtual;
-  const bloqueado = periodoBloqueado();
-  const hojeIso = fmtDateISO(new Date());
+  const hoje = hojeIso();
 
   let rows = '';
   for (let i = 0; i < 7; i++) {
@@ -253,10 +272,10 @@ async function renderizarEscalaSemanal() {
     const dow = d.getDay();
     const fds = dow === 0 || dow === 6;
     rows += `
-      <tr class="${iso === hojeIso ? 'row-hoje' : ''}">
+      <tr class="${iso === hoje ? 'row-hoje' : ''}">
         <td class="${fds ? 'fim-de-semana' : ''}">${DIAS_SEMANA[dow]}</td>
         <td class="${fds ? 'fim-de-semana' : ''}">${fmtBR(iso)}</td>
-        ${celulaEscala(iso, bloqueado)}
+        ${celulaEscala(iso, iso < hoje)}
       </tr>`;
   }
   tbody.innerHTML = rows;
@@ -267,11 +286,10 @@ async function renderizarEscalaSemanal() {
 async function renderizarEscalaMensal() {
   document.getElementById('escala-thead').innerHTML = theadMensal();
   const tbody = document.getElementById('escala-tbody');
-  const bloqueado = periodoBloqueado();
   const ano = App.mesAtual.getFullYear();
   const mes = App.mesAtual.getMonth();
   const qtdDias = new Date(ano, mes + 1, 0).getDate();
-  const hojeIso = fmtDateISO(new Date());
+  const hoje = hojeIso();
 
   // Agrupa os dias do mês pela segunda-feira da semana a que pertencem
   const grupos = new Map(); // mondayIso -> [Date, ...]
@@ -289,14 +307,14 @@ async function renderizarEscalaMensal() {
       const dow = d.getDay();
       const fds = dow === 0 || dow === 6;
       const celulaSemana = idx === 0
-        ? `<td class="celula-semana" rowspan="${dias.length}">${semanaLabel(new Date(mondayKey + 'T12:00:00'))}${bloqueado ? '<br>🔒 encerrada' : ''}</td>`
+        ? `<td class="celula-semana" rowspan="${dias.length}">${semanaLabel(new Date(mondayKey + 'T12:00:00'))}${dias.every(d => fmtDateISO(d) < hoje) ? '<br>🔒 encerrada' : ''}</td>`
         : '';
       rows += `
-      <tr class="${iso === hojeIso ? 'row-hoje' : ''}">
+      <tr class="${iso === hoje ? 'row-hoje' : ''}">
         ${celulaSemana}
         <td class="${fds ? 'fim-de-semana' : ''}">${DIAS_SEMANA[dow]}</td>
         <td class="${fds ? 'fim-de-semana' : ''}">${fmtBR(iso)}</td>
-        ${celulaEscala(iso, bloqueado)}
+        ${celulaEscala(iso, iso < hoje)}
       </tr>`;
     });
   }
@@ -514,8 +532,10 @@ async function balancearSemana() {
     let diasAlterados = 0;
     let semCandidato = 0;
     const resumo = new Map(); // nome -> turnos preenchidos nesta semana
+    const hoje = hojeIso();
     for (let i = 0; i < 7; i++) {
       const iso = fmtDateISO(addDays(monday, i));
+      if (iso < hoje) continue; // dia que já passou: somente leitura, não preenche
       const atual = semDados.dias.find(d => d.data === iso) || { prof_t1: null, prof_t2: null };
       const dia = { t1: atual.prof_t1 || null, t2: atual.prof_t2 || null };
       const ontemT2 = t2PorDia.get(fmtDateISO(addDays(monday, i - 1))) || null;
