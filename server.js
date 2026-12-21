@@ -1,0 +1,928 @@
+/**
+ * Servidor local — Express + sql.js.
+ * App de gestão de escala de turnos 12h (único usuário, PC local).
+ */
+const express = require('express');
+const path = require('path');
+const db = require('./db');
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/vendor/chart.js', express.static(path.join(__dirname, 'node_modules/chart.js/dist')));
+app.use('/vendor/sql.js', express.static(path.join(__dirname, 'node_modules/sql.js/dist')));
+app.use('/vendor/jspdf', express.static(path.join(__dirname, 'node_modules/jspdf/dist')));
+app.use('/vendor/jspdf-autotable', express.static(path.join(__dirname, 'node_modules/jspdf-autotable/dist')));
+
+function fmtData(d) {
+  // Data local (YYYY-MM-DD). toISOString() usaria UTC e à noite no Brasil
+  // (=UTC-3) avançaria a data para o dia seguinte.
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Segunda-feira da semana atual (datas antes dela são "semana passada" → somente leitura).
+function mondayIso() {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return fmtData(d);
+}
+
+// ---------- Cadastro de profissionais ----------
+
+app.get('/api/profissionais', (req, res) => {
+  const rows = db.all('SELECT * FROM profissionais ORDER BY nome COLLATE NOCASE');
+  res.json(rows);
+});
+
+app.post('/api/profissionais', (req, res) => {
+  const { nome, salario_t1, salario_t2, chave_pix } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Nome é obrigatório.' });
+  try {
+    db.run(
+      'INSERT INTO profissionais (nome, salario_t1, salario_t2, chave_pix, ativo, criado_em) VALUES (?, ?, ?, ?, 1, ?)',
+      [String(nome).trim(), Number(salario_t1) || 0, Number(salario_t2) || 0, String(chave_pix || ''), db.nowIso()]
+    );
+    const id = db.lastId();
+    db.logAuditoria('profissional', 'criar', `Profissional "${nome}" cadastrado (T1: R$${salario_t1 || 0}, T2: R$${salario_t2 || 0})`);
+    res.json({ id });
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe um profissional com esse nome.' });
+    res.status(500).json({ erro: String(e.message || e) });
+  }
+});
+
+app.put('/api/profissionais/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM profissionais WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Profissional não encontrado.' });
+  const antes = atual[0];
+  const { nome, salario_t1, salario_t2, chave_pix, ativo } = req.body || {};
+  db.run(
+    'UPDATE profissionais SET nome = ?, salario_t1 = ?, salario_t2 = ?, chave_pix = ?, ativo = ? WHERE id = ?',
+    [
+      nome !== undefined ? String(nome).trim() : antes.nome,
+      salario_t1 !== undefined ? Number(salario_t1) : antes.salario_t1,
+      salario_t2 !== undefined ? Number(salario_t2) : antes.salario_t2,
+      chave_pix !== undefined ? String(chave_pix) : antes.chave_pix,
+      ativo !== undefined ? (ativo ? 1 : 0) : antes.ativo,
+      id,
+    ]
+  );
+  const partes = [];
+  if (nome !== undefined && nome !== antes.nome) partes.push(`nome: "${antes.nome}" → "${nome}"`);
+  if (salario_t1 !== undefined && Number(salario_t1) !== antes.salario_t1) partes.push(`salário T1: R$${antes.salario_t1} → R$${salario_t1}`);
+  if (salario_t2 !== undefined && Number(salario_t2) !== antes.salario_t2) partes.push(`salário T2: R$${antes.salario_t2} → R$${salario_t2}`);
+  if (chave_pix !== undefined && chave_pix !== antes.chave_pix) partes.push('chave PIX alterada');
+  if (ativo !== undefined && Number(ativo) !== antes.ativo) partes.push(ativo ? 'reativado' : 'desativado');
+  db.logAuditoria('profissional', 'editar', `${antes.nome}: ${partes.join('; ') || 'sem mudanças visíveis'}`);
+  res.json({ ok: true });
+});
+
+app.delete('/api/profissionais/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM profissionais WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Profissional não encontrado.' });
+  // Desativa em vez de excluir para preservar histórico de escala/pagamentos.
+  db.run('UPDATE profissionais SET ativo = 0 WHERE id = ?', [id]);
+  db.run('UPDATE escala SET prof_t1 = NULL WHERE prof_t1 = ?', [id]);
+  db.run('UPDATE escala SET prof_t2 = NULL WHERE prof_t2 = ?', [id]);
+  db.logAuditoria('profissional', 'excluir', `Profissional "${atual[0].nome}" desativado (id ${id})`);
+  res.json({ ok: true });
+});
+
+// ---------- Estatísticas completas por profissional (visão detalhada do cadastro) ----------
+
+/**
+ * GET /api/profissionais/detalhes → estatísticas agregadas de cada profissional:
+ * turnos totais T1/T2, valores, pagamentos, saldo, turnos por mês (12),
+ * turnos na semana atual/últimos 30 dias e semanas encerradas com pagamento pendente.
+ */
+app.get('/api/profissionais/detalhes', (req, res) => {
+  const profs = db.all('SELECT * FROM profissionais ORDER BY nome COLLATE NOCASE');
+  const escala = db.all('SELECT data, prof_t1, prof_t2 FROM escala ORDER BY data ASC');
+  const pags = db.all('SELECT profissional_id, semana_ref, SUM(valor) AS total FROM pagamentos GROUP BY profissional_id, semana_ref');
+
+  const hoje = new Date();
+  const hojeIso = fmtData(hoje);
+  const segAtualIso = mondayIso();
+  const iso30 = fmtData(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 29));
+
+  // Chaves dos últimos 12 meses (inclui o atual)
+  const meses = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+    meses.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+
+  const porId = Object.fromEntries(profs.map(p => [p.id, p]));
+
+  // Acumuladores por profissional
+  const acc = {};
+  for (const p of profs) {
+    acc[p.id] = {
+      t1_total: 0, t2_total: 0, valor_total: 0,
+      t1_semana_atual: 0, t2_semana_atual: 0,
+      t1_30d: 0, t2_30d: 0,
+      primeira_escala: null, ultima_escala: null,
+      por_mes: Object.fromEntries(meses.map(m => [m, { t1: 0, t2: 0 }])),
+    };
+  }
+
+  // Semana encerrada (semana_ref < segunda atual) -> dívida por profissional
+  const dividas = {}; // profissional_id -> Map(semana_ref -> {t1,t2,deve,pago})
+  for (const e of escala) {
+    const semana = fmtData(mondayOfLocal(e.data));
+    const mes = e.data.slice(0, 7);
+
+    for (const campo of ['prof_t1', 'prof_t2']) {
+      const pid = e[campo];
+      if (!pid || !acc[pid]) continue;
+      const p = porId[pid];
+      const salario = campo === 'prof_t1' ? (p.salario_t1 || 0) : (p.salario_t2 || 0);
+      const a = acc[pid];
+
+      if (campo === 'prof_t1') a.t1_total++; else a.t2_total++;
+      a.valor_total += salario;
+      if (!a.primeira_escala) a.primeira_escala = e.data;
+      a.ultima_escala = e.data;
+
+      if (e.data >= segAtualIso && e.data <= fmtData(addDaysLocal(segAtualIso, 6))) {
+        if (campo === 'prof_t1') a.t1_semana_atual++; else a.t2_semana_atual++;
+      }
+      if (e.data >= iso30) {
+        if (campo === 'prof_t1') a.t1_30d++; else a.t2_30d++;
+      }
+      if (a.por_mes[mes]) {
+        if (campo === 'prof_t1') a.por_mes[mes].t1++; else a.por_mes[mes].t2++;
+      }
+
+      // Semanas já encerradas (sem referida à segunda-feira desta semana ou anterior... na verdade: semana passada ou antes)
+      if (semana < segAtualIso) {
+        if (!dividas[pid]) dividas[pid] = new Map();
+        const d = dividas[pid].get(semana) || { t1: 0, t2: 0, deve: 0, pago: 0 };
+        if (campo === 'prof_t1') { d.t1++; d.deve += p.salario_t1 || 0; } else { d.t2++; d.deve += p.salario_t2 || 0; }
+        dividas[pid].set(semana, d);
+      }
+    }
+  }
+
+  // Cruza com pagamentos já registrados
+  const pagMap = Object.fromEntries(pags.map(g => [`${g.profissional_id}|${g.semana_ref}`, g.total]));
+  for (const pid of Object.keys(dividas)) {
+    for (const [semana, d] of dividas[pid]) {
+      d.pago = pagMap[`${pid}|${semana}`] || 0;
+      d.faltam = Math.max(0, d.deve - d.pago);
+    }
+  }
+
+  const resultado = profs.map(p => {
+    const a = acc[p.id];
+    const totalPago = pags.filter(g => g.profissional_id === p.id).reduce((s, g) => s + g.total, 0);
+    const div = dividas[p.id] ? [...dividas[p.id].entries()]
+      .map(([semana_ref, d]) => ({ semana_ref, ...d }))
+      .sort((x, y) => x.semana_ref.localeCompare(y.semana_ref)) : [];
+    return {
+      id: p.id,
+      nome: p.nome,
+      ativo: p.ativo,
+      criado_em: p.criado_em,
+      salario_t1: p.salario_t1,
+      salario_t2: p.salario_t2,
+      chave_pix: p.chave_pix,
+      turnos_t1_total: a.t1_total,
+      turnos_t2_total: a.t2_total,
+      turnos_total: a.t1_total + a.t2_total,
+      valor_total: a.valor_total,
+      total_pago: totalPago,
+      saldo: a.valor_total - totalPago,
+      turnos_semana_atual: a.t1_semana_atual + a.t2_semana_atual,
+      turnos_t1_semana_atual: a.t1_semana_atual,
+      turnos_t2_semana_atual: a.t2_semana_atual,
+      turnos_30d: a.t1_30d + a.t2_30d,
+      primeira_escala: a.primeira_escala,
+      ultima_escala: a.ultima_escala,
+      por_mes: meses.map(m => ({ mes: m, t1: a.por_mes[m].t1, t2: a.por_mes[m].t2 })),
+      semanas_divida: div,
+    };
+  });
+
+  res.json({ hoje: hojeIso, profissionais: resultado });
+});
+
+function mondayOfLocal(iso) {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+}
+
+function addDaysLocal(iso, n) {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return d;
+}
+
+// ---------- Folgas / indisponibilidade ----------
+
+/** GET /api/folgas[?prof_id=] → folgas cadastradas (id, prof_id, nome, data). */
+app.get('/api/folgas', (req, res) => {
+  const sql = 'SELECT f.id, f.prof_id, p.nome, f.data FROM folgas f JOIN profissionais p ON p.id = f.prof_id';
+  const rows = req.query.prof_id
+    ? db.all(`${sql} WHERE f.prof_id = ? ORDER BY f.data`, [Number(req.query.prof_id)])
+    : db.all(`${sql} ORDER BY f.data`);
+  res.json(rows);
+});
+
+/** POST /api/folgas { prof_id, data } → cadastra um dia de folga. */
+app.post('/api/folgas', (req, res) => {
+  const { prof_id, data } = req.body || {};
+  if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return res.status(400).json({ erro: 'Data inválida (use YYYY-MM-DD).' });
+  const p = db.all('SELECT id, nome, ativo FROM profissionais WHERE id = ?', [Number(prof_id)]);
+  if (!p.length) return res.status(404).json({ erro: 'Profissional não encontrado.' });
+  if (!p[0].ativo) return res.status(400).json({ erro: 'Profissional inativo.' });
+  const dup = db.all('SELECT id FROM folgas WHERE prof_id = ? AND data = ?', [p[0].id, data]);
+  if (dup.length) return res.status(409).json({ erro: 'Já existe folga cadastrada para essa data.' });
+  db.run('INSERT INTO folgas (prof_id, data, criado_em) VALUES (?, ?, ?)', [p[0].id, data, db.nowIso()]);
+  db.logAuditoria('profissional', 'editar', `Folga de ${p[0].nome}: ${data}`);
+  res.json({ ok: true });
+});
+
+/** DELETE /api/folgas/:id → remove uma folga. */
+app.delete('/api/folgas/:id', (req, res) => {
+  const row = db.all(
+    'SELECT f.prof_id, p.nome, f.data FROM folgas f JOIN profissionais p ON p.id = f.prof_id WHERE f.id = ?',
+    [Number(req.params.id)]
+  );
+  if (!row.length) return res.status(404).json({ erro: 'Folga não encontrada.' });
+  db.run('DELETE FROM folgas WHERE id = ?', [Number(req.params.id)]);
+  db.logAuditoria('profissional', 'editar', `Folga removida de ${row[0].nome}: ${row[0].data}`);
+  res.json({ ok: true });
+});
+
+// ---------- Escala ----------
+
+/**
+ * GET /api/escala?semana=YYYY-MM-DD  → escala da semana inteira (segunda a domingo).
+ * GET /api/escala/dia/:data          → quem trabalha em um dia específico.
+ * POST /api/escala                   → { data, prof_t1, prof_t2 }  (null limpa o turno)
+ */
+app.get('/api/escala', (req, res) => {
+  const ref = req.query.semana;
+  if (!ref || !/^\d{4}-\d{2}-\d{2}$/.test(ref)) return res.status(400).json({ erro: 'Parâmetro semana=YYYY-MM-DD obrigatório.' });
+  const base = new Date(ref + 'T00:00:00');
+  const dow = base.getDay(); // 0=dom
+  const seg = new Date(base);
+  seg.setDate(base.getDate() - ((dow + 6) % 7)); // volta para a segunda
+  const dias = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(seg);
+    d.setDate(seg.getDate() + i);
+    const ds = fmtData(d);
+    const row = db.all(
+      `SELECT e.*, p1.nome AS nome_t1, p2.nome AS nome_t2
+       FROM escala e
+       LEFT JOIN profissionais p1 ON p1.id = e.prof_t1
+       LEFT JOIN profissionais p2 ON p2.id = e.prof_t2
+       WHERE e.data = ?`,
+      [ds]
+    );
+    dias.push({ data: ds, prof_t1: row[0] ? row[0].prof_t1 : null, nome_t1: row[0] ? row[0].nome_t1 : null, prof_t2: row[0] ? row[0].prof_t2 : null, nome_t2: row[0] ? row[0].nome_t2 : null });
+  }
+  res.json({ segunda: fmtData(seg), dias });
+});
+
+/**
+ * GET /api/escala/mes/YYYY-MM → escala de todos os dias do mês (visão mensal da aba Escala).
+ */
+app.get('/api/escala/mes/:chave', (req, res) => {
+  const m = /^(\d{4})-(\d{2})$/.exec(req.params.chave || '');
+  if (!m) return res.status(400).json({ erro: 'Parâmetro deve ser YYYY-MM.' });
+  const ano = Number(m[1]);
+  const mes = Number(m[2]) - 1;
+  if (mes < 0 || mes > 11) return res.status(400).json({ erro: 'Mês inválido.' });
+  const qtdDias = new Date(ano, mes + 1, 0).getDate();
+  const dias = [];
+  for (let i = 0; i < qtdDias; i++) {
+    const ds = fmtData(new Date(ano, mes, 1 + i));
+    const row = db.all(
+      `SELECT e.prof_t1, p1.nome AS nome_t1, e.prof_t2, p2.nome AS nome_t2
+       FROM escala e
+       LEFT JOIN profissionais p1 ON p1.id = e.prof_t1
+       LEFT JOIN profissionais p2 ON p2.id = e.prof_t2
+       WHERE e.data = ?`,
+      [ds]
+    );
+    dias.push({
+      data: ds,
+      prof_t1: row[0] ? row[0].prof_t1 : null,
+      nome_t1: row[0] ? row[0].nome_t1 : null,
+      prof_t2: row[0] ? row[0].prof_t2 : null,
+      nome_t2: row[0] ? row[0].nome_t2 : null,
+    });
+  }
+  res.json({ mes: m[0], dias });
+});
+
+app.get('/api/escala/dia/:data', (req, res) => {
+  const data = req.params.data;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return res.status(400).json({ erro: 'Data inválida.' });
+  const row = db.all(
+    `SELECT e.*, p1.nome AS nome_t1, p2.nome AS nome_t2
+     FROM escala e
+     LEFT JOIN profissionais p1 ON p1.id = e.prof_t1
+     LEFT JOIN profissionais p2 ON p2.id = e.prof_t2
+     WHERE e.data = ?`,
+    [data]
+  );
+  res.json(row[0] || { data, prof_t1: null, prof_t2: null });
+});
+
+/**
+ * GET /api/escala/periodos → meses (YYYY-MM) e semanas (segunda-feira ISO)
+ * que têm dados de escala, para alimentar o pop-up de exportação.
+ * Inclui sempre o mês e a semana atuais, mesmo sem dados.
+ */
+app.get('/api/escala/periodos', (req, res) => {
+  const rows = db.all('SELECT DISTINCT data FROM escala');
+  const meses = new Set();
+  const semanas = new Set();
+  for (const r of rows) {
+    meses.add(String(r.data).slice(0, 7));
+    semanas.add(fmtData(mondayOfLocal(String(r.data))));
+  }
+  const agora = new Date();
+  meses.add(`${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}`);
+  semanas.add(mondayIso());
+  res.json({
+    meses: [...meses].sort().reverse(),      // mais recente primeiro
+    semanas: [...semanas].sort().reverse(), // mais recente primeiro
+  });
+});
+
+app.post('/api/escala', (req, res) => {
+  const { data, prof_t1, prof_t2 } = req.body || {};
+  if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return res.status(400).json({ erro: 'Data inválida.' });
+  // Semanas que já passaram ficam somente leitura (preserva o histórico).
+  if (data < mondayIso()) return res.status(403).json({ erro: 'Período encerrado: a escala de semanas passadas não pode mais ser editada.' });
+  const existente = db.all('SELECT * FROM escala WHERE data = ?', [data]);
+  // Distingue campo ausente (manter valor atual) de null explícito (limpar célula).
+  const manter = (novo, atual) => (novo === undefined ? atual : (novo === null ? null : Number(novo)));
+  if (existente.length) {
+    const antes = existente[0];
+    const p1 = manter(prof_t1, antes.prof_t1);
+    const p2 = manter(prof_t2, antes.prof_t2);
+    db.run('UPDATE escala SET prof_t1 = ?, prof_t2 = ?, atualizado_em = ? WHERE data = ?', [p1, p2, db.nowIso(), data]);
+    db.logAuditoria('escala', 'editar', `Escala ${data}: T1 ${antes.prof_t1 || 'vazio'} → ${p1 || 'vazio'}, T2 ${antes.prof_t2 || 'vazio'} → ${p2 || 'vazio'}`);
+  } else {
+    const p1 = prof_t1 === undefined ? null : (prof_t1 === null ? null : Number(prof_t1));
+    const p2 = prof_t2 === undefined ? null : (prof_t2 === null ? null : Number(prof_t2));
+    db.run('INSERT INTO escala (data, prof_t1, prof_t2, atualizado_em) VALUES (?, ?, ?, ?)', [data, p1, p2, db.nowIso()]);
+    db.logAuditoria('escala', 'criar', `Escala ${data} definida: T1=${p1 || 'vazio'}, T2=${p2 || 'vazio'}`);
+  }
+  res.json({ ok: true });
+});
+
+/** Copia a escala de uma semana para a seguinte (7 POSTs em transação lógica). */
+app.post('/api/escala/copiar-semana', (req, res) => {
+  const { origem, destino } = req.body || {};
+  if (!origem || !destino) return res.status(400).json({ erro: 'Informe origem e destino (YYYY-MM-DD de uma segunda-feira de cada semana).' });
+  const baseO = new Date(origem + 'T00:00:00');
+  const dow = baseO.getDay();
+  const segO = new Date(baseO);
+  segO.setDate(baseO.getDate() - ((dow + 6) % 7));
+  const baseD = new Date(destino + 'T00:00:00');
+  const segD = new Date(baseD);
+  segD.setDate(baseD.getDate() - ((baseD.getDay() + 6) % 7));
+  // Semanas que já passaram ficam somente leitura (preserva o histórico).
+  if (fmtData(segD) < mondayIso()) return res.status(403).json({ erro: 'Período encerrado: não é possível editar a escala de semanas passadas.' });
+  let copiado = 0;
+  for (let i = 0; i < 7; i++) {
+    const dO = new Date(segO); dO.setDate(segO.getDate() + i);
+    const dD = new Date(segD); dD.setDate(segD.getDate() + i);
+    const row = db.all('SELECT prof_t1, prof_t2 FROM escala WHERE data = ?', [fmtData(dO)]);
+    const p1 = row[0] ? row[0].prof_t1 : null;
+    const p2 = row[0] ? row[0].prof_t2 : null;
+    const existe = db.all('SELECT id FROM escala WHERE data = ?', [fmtData(dD)]);
+    if (existe.length) {
+      db.run('UPDATE escala SET prof_t1 = ?, prof_t2 = ?, atualizado_em = ? WHERE data = ?', [p1, p2, db.nowIso(), fmtData(dD)]);
+    } else {
+      db.run('INSERT INTO escala (data, prof_t1, prof_t2, atualizado_em) VALUES (?, ?, ?, ?)', [fmtData(dD), p1, p2, db.nowIso()]);
+    }
+    copiado++;
+  }
+  db.save();
+  db.logAuditoria('escala', 'editar', `Semana copiada: ${fmtData(segO)} → ${fmtData(segD)} (${copiado} dias)`);
+  res.json({ ok: true, copiado });
+});
+
+// ---------- Pagamentos / Finanças ----------
+
+/** GET /api/pagamentos?semana=YYYY-MM-DD → pagamentos de uma semana. */
+app.get('/api/pagamentos', (req, res) => {
+  const semana = req.query.semana;
+  if (semana && !/^\d{4}-\d{2}-\d{2}$/.test(semana)) return res.status(400).json({ erro: 'semana inválida.' });
+  const rows = semana
+    ? db.all(
+        `SELECT g.*, p.nome FROM pagamentos g JOIN profissionais p ON p.id = g.profissional_id
+         WHERE g.semana_ref = ? ORDER BY p.nome COLLATE NOCASE`,
+        [semana]
+      )
+    : db.all(
+        `SELECT g.*, p.nome FROM pagamentos g JOIN profissionais p ON p.id = g.profissional_id
+         ORDER BY g.pago_em DESC, p.nome COLLATE NOCASE`
+      );
+  res.json(rows);
+});
+
+/** POST /api/pagamentos → registra pagamento de um profissional numa semana. */
+app.post('/api/pagamentos', (req, res) => {
+  const { profissional_id, semana_ref, valor, pago_em, obs } = req.body || {};
+  if (!profissional_id || !semana_ref) return res.status(400).json({ erro: 'profissional_id e semana_ref são obrigatórios.' });
+  db.run(
+    'INSERT INTO pagamentos (profissional_id, valor, pago_em, semana_ref, obs, registrado_em) VALUES (?, ?, ?, ?, ?, ?)',
+    [Number(profissional_id), Number(valor) || 0, pago_em || fmtData(new Date()), semana_ref, String(obs || ''), db.nowIso()]
+  );
+  const p = db.all('SELECT nome FROM profissionais WHERE id = ?', [Number(profissional_id)])[0];
+  db.logAuditoria('pagamento', 'pagar', `${p ? p.nome : 'id ' + profissional_id}: R$${Number(valor) || 0} (semana ${semana_ref}${obs ? ', obs: ' + obs : ''})`);
+  res.json({ ok: true });
+});
+
+/** DELETE /api/pagamentos/:id → estorna pagamento. */
+app.delete('/api/pagamentos/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.all(
+    `SELECT g.*, p.nome FROM pagamentos g JOIN profissionais p ON p.id = g.profissional_id WHERE g.id = ?`,
+    [id]
+  );
+  if (!row.length) return res.status(404).json({ erro: 'Pagamento não encontrado.' });
+  db.run('DELETE FROM pagamentos WHERE id = ?', [id]);
+  db.logAuditoria('pagamento', 'estornar', `Estornado pagamento #${id}: ${row[0].nome}, R$${row[0].valor}, semana ${row[0].semana_ref}`);
+  res.json({ ok: true });
+});
+
+/** GET /api/financeiro?semana=YYYY-MM-DD → quanto deve para cada profissional naquela semana. */
+app.get('/api/financeiro', (req, res) => {
+  const semana = req.query.semana;
+  if (!semana || !/^\d{4}-\d{2}-\d{2}$/.test(semana)) return res.status(400).json({ erro: 'semana=YYYY-MM-DD obrigatório.' });
+  const base = new Date(semana + 'T00:00:00');
+  const seg = new Date(base);
+  seg.setDate(base.getDate() - ((base.getDay() + 6) % 7));
+  const dom = new Date(seg);
+  dom.setDate(seg.getDate() + 6);
+  const segStr = fmtData(seg);
+  const domStr = fmtData(dom);
+
+  // Turnos por profissional na semana.
+  const turnos = db.all(
+    `SELECT prof_id, COUNT(*) AS qtd FROM (
+       SELECT prof_t1 AS prof_id FROM escala WHERE data BETWEEN ? AND ? AND prof_t1 IS NOT NULL
+       UNION ALL
+       SELECT prof_t2 AS prof_id FROM escala WHERE data BETWEEN ? AND ? AND prof_t2 IS NOT NULL
+     ) GROUP BY prof_id`,
+    [segStr, domStr, segStr, domStr]
+  );
+  const profs = db.all('SELECT * FROM profissionais WHERE ativo = 1 ORDER BY nome COLLATE NOCASE');
+  const pag = db.all('SELECT profissional_id, COALESCE(SUM(valor),0) AS total FROM pagamentos WHERE semana_ref = ? GROUP BY profissional_id', [segStr]);
+  const pagMap = Object.fromEntries(pag.map((p) => [p.profissional_id, p.total]));
+  const turnoMap = Object.fromEntries(turnos.map((t) => [t.prof_id, t.qtd]));
+
+  const resultado = profs.map((p) => {
+    const qtd = turnoMap[p.id] || 0;
+    const deve = 0; // cálculo no frontend: qtd × salário conforme turno
+    const pago = pagMap[p.id] || 0;
+    return { ...p, turnos: qtd, pago };
+  });
+  db.save();
+  res.json({ semana_ref: segStr, domingo: domStr, profissionais: resultado });
+});
+
+/**
+ * GET /api/pendencias → profissionais com pagamento em aberto de semanas JÁ ENCERRADAS.
+ * Semana encerrada = segunda-feira da semana < segunda-feira da semana atual.
+ */
+app.get('/api/pendencias', (req, res) => {
+  const segAtualIso = mondayIso();
+  const profs = db.all('SELECT id, nome, salario_t1, salario_t2, ativo FROM profissionais');
+  const porId = Object.fromEntries(profs.map(p => [p.id, p]));
+  const pagas = db.all('SELECT profissional_id, semana_ref, SUM(valor) AS total FROM pagamentos GROUP BY profissional_id, semana_ref');
+  const pagoMap = Object.fromEntries(pagas.map(g => [`${g.profissional_id}|${g.semana_ref}`, g.total]));
+  const escala = db.all('SELECT data, prof_t1, prof_t2 FROM escala');
+
+  // Acumula turnos T1/T2 por profissional em cada semana encerrada
+  const acc = new Map(); // pid -> Map(semana_ref -> {t1, t2, deve})
+  for (const e of escala) {
+    const semana = fmtData(mondayOfLocal(e.data));
+    if (semana >= segAtualIso) continue; // semana atual ainda não encerrou
+    for (const campo of ['prof_t1', 'prof_t2']) {
+      const pid = e[campo];
+      if (!pid) continue;
+      const p = porId[pid];
+      if (!p) continue;
+      if (!acc.has(pid)) acc.set(pid, new Map());
+      const d = acc.get(pid).get(semana) || { t1: 0, t2: 0, deve: 0 };
+      if (campo === 'prof_t1') { d.t1++; d.deve += p.salario_t1 || 0; } else { d.t2++; d.deve += p.salario_t2 || 0; }
+      acc.get(pid).set(semana, d);
+    }
+  }
+
+  const pendencias = [];
+  for (const [pid, semanas] of acc) {
+    const p = porId[pid];
+    for (const [semana_ref, d] of semanas) {
+      const pago = pagoMap[`${pid}|${semana_ref}`] || 0;
+      const faltam = Math.max(0, d.deve - pago);
+      if (faltam > 0) {
+        pendencias.push({
+          profissional_id: pid,
+          nome: p ? p.nome : `#${pid}`,
+          ativo: p ? p.ativo : 0,
+          semana_ref,
+          qtd_t1: d.t1,
+          qtd_t2: d.t2,
+          deve: d.deve,
+          pago,
+          faltam,
+        });
+      }
+    }
+  }
+  pendencias.sort((a, b) => a.semana_ref.localeCompare(b.semana_ref) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  res.json({ semana_atual: segAtualIso, pendencias });
+});
+
+/** POST /api/admin/limpar → apaga TODOS os dados (profissionais, escala, pagamentos, auditoria). */
+app.post('/api/admin/limpar', (req, res) => {
+  db.run('DELETE FROM pagamentos');
+  db.run('DELETE FROM escala');
+  db.run('DELETE FROM folgas');
+  db.run('DELETE FROM profissionais');
+  db.run('DELETE FROM auditoria');
+  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas')`);
+  db.save();
+  db.logAuditoria('sistema', 'limpar', 'Banco de dados limpo a pedido do usuário (todas as tabelas zeradas)');
+  res.json({ ok: true });
+});
+
+// ---------- Gráfico (agregações por período) ----------
+
+/**
+ * GET /api/grafico?tipo=dia|semana|mes|ano&metrica=turnos|valor&semana=YYYY-MM-DD
+ * → { tipo, metrica, labels: [...], valores: [...] }
+ * Agregado no servidor para o frontend não precisar buscar dezenas de semanas.
+ */
+app.get('/api/grafico', (req, res) => {
+  const tipo = ['dia', 'semana', 'mes', 'ano'].includes(req.query.tipo) ? req.query.tipo : 'semana';
+  const metrica = req.query.metrica === 'valor' ? 'valor' : 'turnos';
+  const ref = /^\d{4}-\d{2}-\d{2}$/.test(req.query.semana || '') ? req.query.semana : fmtData(new Date());
+
+  const rows = db.all(
+    `SELECT e.data, e.prof_t1, e.prof_t2,
+            COALESCE(p1.salario_t1, 0) AS s1, COALESCE(p2.salario_t2, 0) AS s2
+     FROM escala e
+     LEFT JOIN profissionais p1 ON p1.id = e.prof_t1
+     LEFT JOIN profissionais p2 ON p2.id = e.prof_t2`
+  );
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+  function mondayOfLocal(iso) {
+    const d = new Date(iso + 'T12:00:00'); // meio-dia evita virada de fuso
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d;
+  }
+
+  // Agrega por período: chave -> { turnos, valor, t1, t2, v1, v2 }
+  const agg = new Map();
+  for (const r of rows) {
+    const d = new Date(r.data + 'T12:00:00');
+    let key;
+    if (tipo === 'dia') key = r.data;
+    else if (tipo === 'semana') key = fmtData(mondayOfLocal(r.data));
+    else if (tipo === 'mes') key = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    else key = String(d.getFullYear());
+
+    const a = agg.get(key) || { turnos: 0, valor: 0, t1: 0, t2: 0, v1: 0, v2: 0 };
+    a.turnos += (r.prof_t1 ? 1 : 0) + (r.prof_t2 ? 1 : 0);
+    a.valor += (r.prof_t1 ? r.s1 : 0) + (r.prof_t2 ? r.s2 : 0);
+    if (r.prof_t1) { a.t1++; a.v1 += r.s1; }
+    if (r.prof_t2) { a.t2++; a.v2 += r.s2; }
+    agg.set(key, a);
+  }
+
+  const labels = [];
+  const valores = [];
+  const serieT1 = [];
+  const serieT2 = [];
+  const pegar = (key) => {
+    const a = agg.get(key);
+    return a ? (metrica === 'valor' ? a.valor : a.turnos) : 0;
+  };
+  const pegarT1 = (key) => {
+    const a = agg.get(key);
+    return a ? (metrica === 'valor' ? a.v1 : a.t1) : 0;
+  };
+  const pegarT2 = (key) => {
+    const a = agg.get(key);
+    return a ? (metrica === 'valor' ? a.v2 : a.t2) : 0;
+  };
+
+  if (tipo === 'dia') {
+    // 7 dias da semana que contém a data de referência
+    const seg = mondayOfLocal(ref);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(seg);
+      d.setDate(seg.getDate() + i);
+      const ds = fmtData(d);
+      labels.push(`${DIAS[d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`);
+      valores.push(pegar(ds)); serieT1.push(pegarT1(ds)); serieT2.push(pegarT2(ds));
+    }
+  } else if (tipo === 'semana') {
+    // últimas 8 semanas (inclui a da referência)
+    const segRef = mondayOfLocal(ref);
+    for (let i = 7; i >= 0; i--) {
+      const d = new Date(segRef);
+      d.setDate(segRef.getDate() - 7 * i);
+      const dom = new Date(d);
+      dom.setDate(d.getDate() + 6);
+      const segStr = fmtData(d);
+      labels.push(`${pad(d.getDate())}/${pad(d.getMonth() + 1)}–${pad(dom.getDate())}/${pad(dom.getMonth() + 1)}`);
+      valores.push(pegar(segStr)); serieT1.push(pegarT1(segStr)); serieT2.push(pegarT2(segStr));
+    }
+  } else if (tipo === 'mes') {
+    // últimos 12 meses
+    const hoje = new Date();
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      const chave = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+      labels.push(`${MESES[d.getMonth()]}/${d.getFullYear()}`);
+      valores.push(pegar(chave)); serieT1.push(pegarT1(chave)); serieT2.push(pegarT2(chave));
+    }
+  } else {
+    // um ponto por ano presente nos dados (garante ao menos o ano atual)
+    const anoAtual = new Date().getFullYear();
+    const anos = [...agg.keys()].map(Number).filter(Number.isFinite);
+    const min = anos.length ? Math.min(...anos) : anoAtual;
+    const max = Math.max(min, anoAtual);
+    for (let y = min; y <= max; y++) {
+      labels.push(String(y));
+      valores.push(pegar(String(y))); serieT1.push(pegarT1(String(y))); serieT2.push(pegarT2(String(y)));
+    }
+  }
+
+  res.json({ tipo, metrica, labels, valores, t1: serieT1, t2: serieT2 });
+});
+
+// ---------- Auditoria / Exportação ----------
+
+/** GET /api/auditoria?de=YYYY-MM-DD&ate=YYYY-MM-DD */
+app.get('/api/auditoria', (req, res) => {
+  const { de, ate } = req.query;
+  let sql = 'SELECT * FROM auditoria';
+  const params = [];
+  const where = [];
+  if (de) { where.push('ts >= ?'); params.push(de + 'T00:00:00'); }
+  if (ate) { where.push('ts <= ?'); params.push(ate + 'T23:59:59.999'); }
+  if (where.length) sql += ' WHERE ' + where.join(' AND ');
+  sql += ' ORDER BY ts ASC';
+  res.json(db.all(sql, params));
+});
+
+/** GET /api/exportar?de=&ate=&formato=txt|pdf → relatório consolidado. */
+app.get('/api/exportar', async (req, res) => {
+  const { de, ate, formato } = req.query;
+  const deTs = de ? de + 'T00:00:00' : null;
+  const ateTs = ate ? ate + 'T23:59:59.999' : null;
+
+  const aud = db.all(
+    de || ate
+      ? `SELECT * FROM auditoria WHERE ${deTs ? 'ts >= ?' : '1=1'} ${ateTs ? 'AND ts <= ?' : ''} ORDER BY ts ASC`
+        .replace(/\s+/g, ' ')
+      : 'SELECT * FROM auditoria ORDER BY ts ASC',
+    [deTs, ateTs].filter(Boolean)
+  );
+
+  const profs = db.all('SELECT * FROM profissionais ORDER BY nome COLLATE NOCASE');
+  const pag = db.all('SELECT * FROM pagamentos ORDER BY semana_ref DESC, profissional_id');
+  const escala = db.all('SELECT * FROM escala ORDER BY data ASC');
+
+  const titulo = `Relatório S.C — ${de || 'início'} a ${ate || 'hoje'}`;
+  const geradoEm = new Date().toLocaleString('pt-BR');
+
+  if (formato === 'pdf') {
+    const { jsPDF } = require('jspdf');
+    const autoTable = require('jspdf-autotable').default;
+    const doc = new jsPDF();
+    let y = 14;
+    doc.setFontSize(16);
+    doc.text('Relatório de Gestão de Escala', 14, y);
+    y += 8;
+    doc.setFontSize(10);
+    doc.text(`Período: ${de || 'início'} a ${ate || 'hoje'}   |   Gerado em: ${geradoEm}`, 14, y);
+    y += 10;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Profissional', 'Salário T1', 'Salário T2', 'Chave PIX', 'Ativo']],
+      body: profs.map((p) => [p.nome, 'R$ ' + p.salario_t1.toFixed(2), 'R$ ' + p.salario_t2.toFixed(2), p.chave_pix || '—', p.ativo ? 'Sim' : 'Não']),
+      styles: { fontSize: 8 },
+    });
+    y = doc.lastAutoTable.finalY + 8;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Data', 'Turno 1 (7h-19h)', 'Turno 2 (19h-7h)']],
+      body: escala.map((e) => {
+        const p1 = profs.find((p) => p.id === e.prof_t1);
+        const p2 = profs.find((p) => p.id === e.prof_t2);
+        return [e.data, p1 ? p1.nome : '—', p2 ? p2.nome : '—'];
+      }),
+      styles: { fontSize: 8 },
+    });
+    y = doc.lastAutoTable.finalY + 8;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Pagamento', 'Profissional', 'Valor', 'Semana ref.', 'Pago em', 'Obs']],
+      body: pag.map((g) => {
+        const p = profs.find((x) => x.id === g.profissional_id);
+        return [g.id, p ? p.nome : '?', 'R$ ' + g.valor.toFixed(2), g.semana_ref, g.pago_em, g.obs || ''];
+      }),
+      styles: { fontSize: 8 },
+    });
+    y = doc.lastAutoTable.finalY + 8;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Data/Hora', 'Entidade', 'Ação', 'Detalhe']],
+      body: aud.map((a) => [a.ts.replace('T', ' ').slice(0, 19), a.entidade, a.acao, a.detalhe]),
+      styles: { fontSize: 7 },
+    });
+
+    const buf = doc.output('arraybuffer');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="relatorio.pdf"');
+    res.send(Buffer.from(buf));
+  } else {
+    // TXT
+    const linhas = [];
+    linhas.push('='.repeat(70));
+    linhas.push(titulo);
+    linhas.push(`Gerado em: ${geradoEm}`);
+    linhas.push('='.repeat(70));
+    linhas.push('');
+    linhas.push('CADASTRO DE PROFISSIONAIS');
+    linhas.push('-'.repeat(70));
+    for (const p of profs) {
+      linhas.push(`${p.nome.padEnd(30)} T1: R$ ${p.salario_t1.toFixed(2).padStart(10)}  T2: R$ ${p.salario_t2.toFixed(2).padStart(10)}  PIX: ${p.chave_pix || '—'}  ${p.ativo ? '[ativo]' : '[inativo]'}`);
+    }
+    linhas.push('');
+    linhas.push('ESCALA');
+    linhas.push('-'.repeat(70));
+    for (const e of escala) {
+      const p1 = profs.find((p) => p.id === e.prof_t1);
+      const p2 = profs.find((p) => p.id === e.prof_t2);
+      linhas.push(`${e.data}   T1: ${(p1 ? p1.nome : '—').padEnd(30)}  T2: ${p2 ? p2.nome : '—'}`);
+    }
+    linhas.push('');
+    linhas.push('PAGAMENTOS');
+    linhas.push('-'.repeat(70));
+    for (const g of pag) {
+      const p = profs.find((x) => x.id === g.profissional_id);
+      linhas.push(`Semana ${g.semana_ref}   ${p ? p.nome : '?'}`.padEnd(50) + ` R$ ${g.valor.toFixed(2).padStart(10)}  pago em ${g.pago_em}${g.obs ? '  obs: ' + g.obs : ''}`);
+    }
+    linhas.push('');
+    linhas.push('HISTÓRICO DE ALTERAÇÕES (AUDITORIA)');
+    linhas.push('-'.repeat(70));
+    for (const a of aud) {
+      linhas.push(`${a.ts.replace('T', ' ').slice(0, 19)}  [${a.entidade}] ${a.acao}: ${a.detalhe}`);
+    }
+    const txt = linhas.join('\r\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="relatorio.txt"');
+    res.send(txt);
+  }
+});
+
+/**
+ * GET /api/exportar/escala?de=&ate=&formato=txt|pdf
+ * Exporta APENAS a escala do período informado (tabela de dias + totais).
+ */
+app.get('/api/exportar/escala', (req, res) => {
+  const { de, ate, formato } = req.query;
+  const okData = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+  if (!okData(de) || !okData(ate)) return res.status(400).json({ erro: 'Informe os parâmetros de e ate no formato AAAA-MM-DD.' });
+  if (de > ate) return res.status(400).json({ erro: 'A data "de" não pode ser maior que "ate".' });
+
+  const profs = db.all('SELECT id, nome FROM profissionais');
+  const nomeDo = (id) => { const p = profs.find((x) => x.id === id); return p ? p.nome : '—'; };
+  const rows = db.all('SELECT * FROM escala WHERE data >= ? AND data <= ? ORDER BY data', [de, ate]);
+
+  const DIAS_FULL = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const br = (iso) => { const [a, m, d] = iso.split('-'); return `${d}/${m}/${a}`; };
+
+  // Totais de turnos por profissional (rodapé do relatório)
+  const totais = new Map(); // nome -> { t1, t2 }
+  for (const e of rows) {
+    for (const [campo, chave] of [['prof_t1', 't1'], ['prof_t2', 't2']]) {
+      if (!e[campo]) continue;
+      const nome = nomeDo(e[campo]);
+      if (nome === '—') continue;
+      const t = totais.get(nome) || { t1: 0, t2: 0 };
+      t[chave]++;
+      totais.set(nome, t);
+    }
+  }
+
+  const agora = new Date();
+  const hojeIso = `${agora.getFullYear()}-${String(agora.getMonth() + 1).padStart(2, '0')}-${String(agora.getDate()).padStart(2, '0')}`;
+  const geradoEm = agora.toLocaleString('pt-BR');
+  const titulo = `ESCALA — ${br(de)} a ${br(ate)}`;
+  const nomesTot = [...totais.keys()].sort((a, b) => String(a).localeCompare(String(b), 'pt-BR'));
+
+  if (formato === 'pdf') {
+    const { jsPDF } = require('jspdf');
+    const autoTable = require('jspdf-autotable').default;
+    const doc = new jsPDF();
+    let y = 14;
+    doc.setFontSize(16);
+    doc.text('Escala de Profissionais', 14, y);
+    y += 8;
+    doc.setFontSize(10);
+    doc.text(`Período: ${br(de)} a ${br(ate)}   |   Gerado em: ${geradoEm}`, 14, y);
+    y += 5;
+    doc.setFontSize(8);
+    doc.setTextColor(140);
+    doc.text('Dias já passados: fundo âmbar claro', 14, y);
+    doc.setTextColor(0);
+    y += 7;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Data', 'Dia', 'Turno 1 (7h-19h)', 'Turno 2 (19h-7h)']],
+      body: rows.map((e) => {
+        const d = new Date(e.data + 'T12:00:00');
+        return [br(e.data), DIAS_FULL[d.getDay()], e.prof_t1 ? nomeDo(e.prof_t1) : '—', e.prof_t2 ? nomeDo(e.prof_t2) : '—'];
+      }),
+      styles: { fontSize: 9 },
+      didParseCell: (hook) => {
+        if (hook.section === 'body' && rows[hook.row.index] && rows[hook.row.index].data < hojeIso) {
+          hook.cell.styles.fillColor = [253, 243, 224];
+        }
+      },
+    });
+
+    if (nomesTot.length) {
+      y = doc.lastAutoTable.finalY + 8;
+      autoTable(doc, {
+        startY: y,
+        head: [['Profissional', 'Turnos T1', 'Turnos T2', 'Total']],
+        body: nomesTot.map((n) => { const t = totais.get(n); return [n, t.t1, t.t2, t.t1 + t.t2]; }),
+        styles: { fontSize: 9 },
+      });
+    }
+
+    const buf = doc.output('arraybuffer');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="escala.pdf"');
+    res.send(Buffer.from(buf));
+  } else {
+    const linhas = [];
+    linhas.push('='.repeat(70));
+    linhas.push(titulo);
+    linhas.push(`Gerado em: ${geradoEm}`);
+    linhas.push('='.repeat(70));
+    linhas.push('');
+    linhas.push('Data          Dia             Turno 1 (7h-19h)          Turno 2 (19h-7h)');
+    linhas.push('-'.repeat(70));
+    if (!rows.length) linhas.push('(sem escala neste período)');
+    for (const e of rows) {
+      const d = new Date(e.data + 'T12:00:00');
+      linhas.push(`${br(e.data)}   ${DIAS_FULL[d.getDay()].padEnd(14)}${(e.prof_t1 ? nomeDo(e.prof_t1) : '—').padEnd(28)}${e.prof_t2 ? nomeDo(e.prof_t2) : '—'}${e.data < hojeIso ? '  [passado]' : ''}`);
+    }
+    linhas.push('');
+    linhas.push('TOTAIS POR PROFISSIONAL');
+    linhas.push('-'.repeat(70));
+    if (!nomesTot.length) linhas.push('(sem escala neste período)');
+    for (const n of nomesTot) {
+      const t = totais.get(n);
+      linhas.push(`${n.padEnd(30)} T1: ${String(t.t1).padStart(3)}   T2: ${String(t.t2).padStart(3)}   Total: ${t.t1 + t.t2}`);
+    }
+    const txt = linhas.join('\r\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="escala.txt"');
+    res.send(txt);
+  }
+});
+
+db.init().then(() => {
+  app.listen(PORT, () => {
+    console.log(`Escala SC rodando em http://localhost:${PORT}`);
+    console.log(`Banco de dados: ${db.DB_PATH}`);
+  });
+}).catch((e) => {
+  console.error('Falha ao iniciar o banco:', e);
+  process.exit(1);
+});

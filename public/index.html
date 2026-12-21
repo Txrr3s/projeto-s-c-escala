@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Projeto S.C — Agenda de Profissionais</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">S</div>
+      <span>Projeto S.C</span>
+    </div>
+    <div class="topbar-data" id="topbar-data" title="Data de hoje"></div>
+    <nav class="tabs" id="tabs">
+      <button class="tab-btn active" data-tab="escala">Escala</button>
+      <button class="tab-btn" data-tab="cadastro">Cadastro</button>
+      <button class="tab-btn" data-tab="financas">Finanças</button>
+      <button class="tab-btn" data-tab="exportacao">Exportação</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ============ ABA ESCALA ============ -->
+    <section class="tab-panel active" id="panel-escala">
+      <div id="pendencias-escala"></div>
+      <div class="flex-between" style="margin-bottom: 16px; flex-direction: column; align-items: stretch;">
+        <h2 class="section-title" style="margin:0;">Escala <span class="muted" id="escala-periodo-label"></span> <span id="escala-indicador"></span></h2>
+        <div class="form-row">
+          <div class="vista-toggle" role="group" aria-label="Visualização da escala">
+            <button type="button" class="vista-btn active" data-vista="mes" id="btn-vista-mes" title="Montar a escala do mês inteiro">📅 Mensal</button>
+            <button type="button" class="vista-btn" data-vista="semana" id="btn-vista-semana" title="Visualizar semana a semana">🗓️ Semanal</button>
+          </div>
+          <button class="btn" id="btn-periodo-anterior" title="Período anterior">‹ Anterior</button>
+          <button class="btn btn-primary" id="btn-periodo-atual" title="Voltar ao mês/semana atual">Período atual</button>
+          <button class="btn" id="btn-periodo-proximo" title="Próximo período">Próximo ›</button>
+          <button class="btn" id="btn-balancear" title="Preenche automaticamente apenas as células vazias da semana atual, equilibrando os turnos">⚖️ Balancear semana</button>
+          <button class="btn" id="btn-copiar-semana" title="Copia a escala da semana anterior para esta">📋 Copiar semana anterior</button>
+          <button class="btn btn-primary" id="btn-exportar-escala" title="Exporta a escala de um mês ou semana específica">⬇ Exportar escala</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Turno 1: 7h–19h · Turno 2: 19h–7h</h3>
+        <div class="table-wrap">
+          <table class="data escala" id="tabela-escala">
+            <thead id="escala-thead"></thead>
+            <tbody id="escala-tbody"></tbody>
+          </table>
+        </div>
+        <p class="muted mt-12" id="escala-nota">Selecione o profissional em cada célula para agendar; deixe vazio para remover. Salvamento automático.</p>
+      </div>
+
+      <div class="card">
+        <h3>Consultar um dia específico</h3>
+        <div class="form-row">
+          <label class="field">Data
+            <input type="date" id="consultar-data" />
+          </label>
+          <button class="btn btn-primary" id="btn-consultar-dia">🔍 Consultar</button>
+        </div>
+        <div id="resultado-consulta" class="mt-12"></div>
+      </div>
+    </section>
+
+    <!-- ============ ABA CADASTRO ============ -->
+    <section class="tab-panel" id="panel-cadastro">
+      <h2 class="section-title">Cadastro de profissionais</h2>
+
+      <div class="card">
+        <h3 id="form-prof-titulo">Adicionar profissional</h3>
+        <form id="form-profissional">
+          <input type="hidden" id="prof-id" />
+          <div class="form-row">
+            <label class="field" style="flex: 2; min-width: 200px;">Nome
+              <input type="text" id="prof-nome" required maxlength="120" placeholder="Nome do profissional" />
+            </label>
+            <label class="field">Salário T1 (R$)
+              <input type="number" id="prof-salario-t1" min="0" step="0.01" placeholder="0,00" />
+            </label>
+            <label class="field">Salário T2 (R$)
+              <input type="number" id="prof-salario-t2" min="0" step="0.01" placeholder="0,00" />
+            </label>
+            <label class="field" style="flex: 2; min-width: 180px;">Chave PIX
+              <input type="text" id="prof-pix" maxlength="200" placeholder="CPF, e-mail, telefone..." />
+            </label>
+            <button type="submit" class="btn btn-primary" id="btn-salvar-prof">Salvar</button>
+            <button type="button" class="btn" id="btn-cancelar-edicao" style="display:none;">Cancelar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="flex-between">
+          <h3>Profissionais cadastrados</h3>
+          <div class="form-row">
+            <button class="btn" id="btn-comparar-prof" style="display:none;" title="Comparar os profissionais selecionados">📊 Comparar selecionados</button>
+            <input type="search" id="busca-prof" placeholder="Buscar..." />
+          </div>
+        </div>
+        <div class="table-wrap mt-12">
+          <table class="data">
+            <thead>
+              <tr>
+                <th style="width: 36px;"><input type="checkbox" id="sel-todos-prof" title="Selecionar todos" /></th>
+                <th>Nome</th>
+                <th>Salário T1</th>
+                <th>Salário T2</th>
+                <th>Chave PIX</th>
+                <th style="text-align:right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="prof-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ ABA FINANÇAS ============ -->
+    <section class="tab-panel" id="panel-financas">
+      <div class="flex-between" style="margin-bottom: 16px;">
+        <h2 class="section-title" style="margin:0;">Finanças</h2>
+        <div class="form-row">
+          <button class="btn" id="fin-anterior">‹ Semana</button>
+          <button class="btn btn-primary" id="fin-atual">Semana atual</button>
+          <button class="btn" id="fin-proxima">Semana ›</button>
+          <span class="muted" id="fin-semana-label"></span>
+        </div>
+      </div>
+
+      <div id="pendencias-financas"></div>
+
+      <div class="grid-4" id="fin-kpis" style="margin-bottom: 20px;"></div>
+
+      <div class="card">
+        <h3>Fechamento da semana <span class="muted" id="fin-titulo-semana"></span></h3>
+        <div class="table-wrap">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Profissional</th>
+                <th>Turnos T1</th>
+                <th>Turnos T2</th>
+                <th>Total turnos</th>
+                <th>Valor devido</th>
+                <th>Status</th>
+                <th style="text-align:right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="fin-tbody"></tbody>
+          </table>
+        </div>
+        <p class="muted mt-12">Fechamento aos domingos: total de turnos da semana × salário do turno. "Devido" considera os turnos agendados de segunda a domingo da semana exibida.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Gráfico</h3>
+          <div class="form-row" style="margin-bottom: 12px;">
+            <label class="field">Tipo
+              <select id="grafico-tipo">
+                <option value="dia">Por dia (semana atual)</option>
+                <option value="semana" selected>Por semana (últimas 8)</option>
+                <option value="mes">Por mês (últimos 12)</option>
+                <option value="ano">Por ano</option>
+              </select>
+            </label>
+            <label class="field">Métrica
+              <select id="grafico-metrica">
+                <option value="turnos">Nº de turnos</option>
+                <option value="valor">Valor devido (R$)</option>
+              </select>
+            </label>
+          </div>
+          <div style="position: relative; height: 280px;">
+            <canvas id="grafico-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Histórico de pagamentos</h3>
+          <div class="table-wrap" style="max-height: 380px; overflow-y: auto;">
+            <table class="data">
+              <thead>
+                <tr>
+                  <th>Data</th>
+                  <th>Profissional</th>
+                  <th>Semana ref.</th>
+                  <th>Valor</th>
+                  <th style="text-align:right;">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="pag-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ ABA EXPORTAÇÃO ============ -->
+    <section class="tab-panel" id="panel-exportacao">
+      <h2 class="section-title">Exportação de relatórios</h2>
+
+      <div class="card">
+        <h3>Gerar relatório (TXT ou PDF)</h3>
+        <div class="form-row">
+          <label class="field">De
+            <input type="date" id="exp-de" />
+          </label>
+          <label class="field">Até
+            <input type="date" id="exp-ate" />
+          </label>
+          <label class="field">Formato
+            <select id="exp-formato">
+              <option value="pdf">PDF</option>
+              <option value="txt">TXT</option>
+            </select>
+          </label>
+          <button class="btn btn-primary" id="btn-exportar">⬇ Exportar</button>
+        </div>
+        <p class="muted mt-12">
+          O relatório inclui: histórico de alterações (auditoria com datas), profissionais cadastrados,
+          contagem de turnos, escala do período e valores organizados por pagamento.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Atalhos de período</h3>
+        <div class="form-row">
+          <button class="btn" data-exp-periodo="semana-atual">Semana atual</button>
+          <button class="btn" data-exp-periodo="mes-atual">Mês atual</button>
+          <button class="btn" data-exp-periodo="ano-atual">Ano atual</button>
+          <button class="btn" data-exp-periodo="tudo">Tudo</button>
+        </div>
+      </div>
+
+      <div class="card card-perigo">
+        <h3>⚠️ Zona de perigo — manutenção do banco de dados</h3>
+        <p class="muted" style="margin-bottom: 12px;">
+          Apaga <strong>todos os dados</strong> do aplicativo: profissionais, escala, pagamentos e histórico de auditoria.
+          A ação não pode ser desfeita. Um pop-up de confirmação exige espera de 3 segundos antes de liberar o botão.
+        </p>
+        <button class="btn btn-perigo" id="btn-limpar-banco">🗑️ Limpar banco de dados</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal genérico (detalhes de profissionais / comparação em grupo) -->
+  <div class="modal-overlay" id="modal-detalhes" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-detalhes-titulo">
+      <div class="modal-header">
+        <h3 id="modal-detalhes-titulo">Detalhes</h3>
+        <button class="btn btn-sm" id="modal-detalhes-fechar" title="Fechar">✕</button>
+      </div>
+      <div class="modal-body" id="modal-detalhes-corpo"></div>
+    </div>
+  </div>
+
+  <!-- Modal de confirmação: limpar banco de dados -->
+  <div class="modal-overlay" id="modal-limpar" hidden>
+    <div class="modal modal-perigo" role="alertdialog" aria-modal="true" aria-labelledby="modal-limpar-titulo">
+      <div class="modal-header">
+        <h3 id="modal-limpar-titulo" class="titulo-perigo">🗑️ Limpar banco de dados</h3>
+        <button class="btn btn-sm" id="modal-limpar-fechar" title="Cancelar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p><strong>Tem certeza absoluta?</strong> Isso apaga <strong>tudo</strong>: profissionais, escala, pagamentos e auditoria.</p>
+        <p class="muted mt-12">Esta ação é irreversível. O botão de confirmação será liberado após 3 segundos.</p>
+        <div class="modal-acoes mt-20">
+          <button class="btn" id="modal-limpar-cancelar">Cancelar</button>
+          <button class="btn btn-perigo" id="modal-limpar-confirmar" disabled>
+            <span id="modal-limpar-texto">Aguarde 3s…</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: exportar a escala (escolher mês ou semana) -->
+  <div class="modal-overlay" id="modal-exportar-escala" hidden>
+    <div class="modal modal-exportar" role="dialog" aria-modal="true" aria-labelledby="modal-exportar-escala-titulo">
+      <div class="modal-header">
+        <h3 id="modal-exportar-escala-titulo">⬇ Exportar escala</h3>
+        <button class="btn btn-sm" id="modal-exportar-escala-fechar" title="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-bottom: 14px;">Escolha o período da escala que deseja exportar.</p>
+        <div class="form-row" style="align-items: flex-end;">
+          <label class="field">Tipo de período
+            <select id="exp-escala-tipo">
+              <option value="mes">📅 Mês</option>
+              <option value="semana">🗓️ Semana</option>
+            </select>
+          </label>
+          <label class="field" id="campo-exp-escala-periodo">Qual período
+            <select id="exp-escala-periodo"></select>
+          </label>
+          <label class="field">Formato
+            <select id="exp-escala-formato">
+              <option value="txt">TXT</option>
+              <option value="pdf">PDF</option>
+              <option value="png">🖼️ Imagem (WhatsApp)</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted mt-12" id="exp-escala-aviso"></p>
+        <div class="modal-acoes mt-20">
+          <button class="btn" id="modal-exportar-escala-cancelar">Cancelar</button>
+          <button class="btn btn-primary" id="modal-exportar-escala-ok">⬇ Exportar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script src="/vendor/chart.js/chart.umd.js"></script>
+  <script src="/app.js"></script>
+  <script src="/cadastro.js"></script>
+  <script src="/financas.js"></script>
+  <script src="/exportacao.js"></script>
+</body>
+</html>

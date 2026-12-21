@@ -1,0 +1,55 @@
+======================================================================
+Relatório S.C — 2026-12-01 a 2026-12-20
+Gerado em: 20/12/2026, 21:05:18
+======================================================================
+
+CADASTRO DE PROFISSIONAIS
+----------------------------------------------------------------------
+Kátia                          T1: R$     200.00  T2: R$     220.00  PIX: meupix@email.com  [ativo]
+Rosi                           T1: R$     200.00  T2: R$     220.00  PIX: pixgal@email2.com  [ativo]
+
+ESCALA
+----------------------------------------------------------------------
+2026-12-07   T1: Kátia                           T2: Kátia
+2026-12-08   T1: Rosi                            T2: —
+2026-12-14   T1: Kátia                           T2: Rosi
+2026-12-15   T1: Rosi                            T2: Kátia
+2026-12-17   T1: Kátia                           T2: —
+2026-12-18   T1: Kátia                           T2: —
+2026-12-21   T1: Rosi                            T2: Kátia
+
+PAGAMENTOS
+----------------------------------------------------------------------
+
+HISTÓRICO DE ALTERAÇÕES (AUDITORIA)
+----------------------------------------------------------------------
+2026-12-20 23:00:31  [profissional] criar: Profissional "Kátia" cadastrado (T1: R$200, T2: R$220)
+2026-12-20 23:00:35  [profissional] editar: Kátia: sem mudanças visíveis
+2026-12-20 23:00:49  [profissional] criar: Profissional "Rosi" cadastrado (T1: R$200, T2: R$220)
+2026-12-20 23:00:54  [profissional] editar: Rosi: chave PIX alterada
+2026-12-20 23:01:02  [escala] criar: Escala 2026-12-14 definida: T1=1, T2=vazio
+2026-12-20 23:01:04  [escala] editar: Escala 2026-12-14: T1 1 → 1, T2 vazio → 2
+2026-12-20 23:01:43  [escala] criar: Escala 2026-12-15 definida: T1=2, T2=vazio
+2026-12-20 23:01:44  [escala] editar: Escala 2026-12-15: T1 2 → 2, T2 vazio → 2
+2026-12-20 23:01:45  [escala] editar: Escala 2026-12-15: T1 2 → 2, T2 2 → 1
+2026-12-20 23:01:48  [escala] criar: Escala 2026-12-17 definida: T1=1, T2=vazio
+2026-12-20 23:01:49  [escala] criar: Escala 2026-12-18 definida: T1=1, T2=vazio
+2026-12-20 23:39:58  [escala] criar: Escala 2026-12-07 definida: T1=1, T2=vazio
+2026-12-20 23:39:59  [escala] criar: Escala 2026-12-08 definida: T1=2, T2=vazio
+2026-12-20 23:40:00  [escala] editar: Escala 2026-12-07: T1 1 → 1, T2 vazio → 2
+2026-12-20 23:40:01  [escala] editar: Escala 2026-12-08: T1 2 → 2, T2 vazio → 1
+2026-12-20 23:40:23  [escala] editar: Escala 2026-12-07: T1 1 → vazio, T2 2 → 2
+2026-12-20 23:40:24  [escala] editar: Escala 2026-12-08: T1 2 → vazio, T2 1 → 1
+2026-12-20 23:40:25  [escala] editar: Escala 2026-12-08: T1 vazio → vazio, T2 1 → vazio
+2026-12-20 23:40:26  [escala] editar: Escala 2026-12-07: T1 vazio → vazio, T2 2 → vazio
+2026-12-20 23:40:27  [escala] editar: Escala 2026-12-08: T1 vazio → 1, T2 vazio → vazio
+2026-12-20 23:40:28  [escala] editar: Escala 2026-12-08: T1 1 → vazio, T2 vazio → vazio
+2026-12-20 23:41:38  [escala] editar: Escala 2026-12-07: T1 vazio → 1, T2 vazio → vazio
+2026-12-20 23:41:39  [escala] editar: Escala 2026-12-07: T1 1 → 1, T2 vazio → 1
+2026-12-20 23:41:40  [escala] editar: Escala 2026-12-08: T1 vazio → 2, T2 vazio → vazio
+2026-12-20 23:41:42  [escala] criar: Escala 2026-12-21 definida: T1=2, T2=vazio
+2026-12-20 23:41:43  [escala] editar: Escala 2026-12-21: T1 2 → 2, T2 vazio → 1
+2026-12-20 23:46:43  [pagamento] pagar: Kátia: R$820 (semana 2026-12-14)
+2026-12-20 23:46:52  [pagamento] estornar: Estornado pagamento #1: Kátia, R$820, semana 2026-12-14
+2026-12-20 23:46:54  [pagamento] pagar: Kátia: R$820 (semana 2026-12-14)
+2026-12-20 23:46:59  [pagamento] estornar: Estornado pagamento #2: Kátia, R$820, semana 2026-12-14

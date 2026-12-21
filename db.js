@@ -1,0 +1,119 @@
+/**
+ * Camada de dados — sql.js (SQLite compilado para WebAssembly, puro JS).
+ * Os dados ficam salvos em arquivo .db no disco; cada escrita é persistida
+ * imediatamente (adequado para um app local de usuário único).
+ */
+const initSqlJs = require('sql.js');
+const fs = require('fs');
+const path = require('path');
+
+// O caminho pode ser sobrescrito por SC_DB_PATH (usado pela suíte de testes
+// para rodar contra um banco temporário, sem tocar no dados.db real).
+const DB_PATH = process.env.SC_DB_PATH || path.join(__dirname, 'dados.db');
+let db = null;
+
+const SCHEMA = `
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS profissionais (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  salario_t1   REAL NOT NULL DEFAULT 0,
+  salario_t2   REAL NOT NULL DEFAULT 0,
+  chave_pix    TEXT NOT NULL DEFAULT '',
+  ativo        INTEGER NOT NULL DEFAULT 1,
+  criado_em    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS escala (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  data         TEXT NOT NULL UNIQUE,          -- YYYY-MM-DD
+  prof_t1      INTEGER REFERENCES profissionais(id) ON DELETE SET NULL,
+  prof_t2      INTEGER REFERENCES profissionais(id) ON DELETE SET NULL,
+  atualizado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pagamentos (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  profissional_id INTEGER NOT NULL REFERENCES profissionais(id) ON DELETE CASCADE,
+  valor           REAL NOT NULL,
+  pago_em         TEXT NOT NULL,              -- data do pagamento (YYYY-MM-DD)
+  semana_ref      TEXT NOT NULL,              -- segunda-feira da semana de referência
+  obs             TEXT NOT NULL DEFAULT '',
+  registrado_em   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auditoria (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts       TEXT NOT NULL,                     -- timestamp ISO completo
+  entidade TEXT NOT NULL,                      -- profissional | escala | pagamento
+  acao     TEXT NOT NULL,                      -- criar | editar | excluir | pagar | estornar
+  detalhe  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS folgas (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  prof_id   INTEGER NOT NULL REFERENCES profissionais(id) ON DELETE CASCADE,
+  data      TEXT NOT NULL,             -- YYYY-MM-DD (dia em que o profissional não pode trabalhar)
+  criado_em TEXT NOT NULL,
+  UNIQUE(prof_id, data)
+);
+
+CREATE INDEX IF NOT EXISTS idx_escala_data ON escala(data);
+CREATE INDEX IF NOT EXISTS idx_pag_semana ON pagamentos(semana_ref);
+CREATE INDEX IF NOT EXISTS idx_aud_ts ON auditoria(ts);
+CREATE INDEX IF NOT EXISTS idx_folgas_prof ON folgas(prof_id);
+`;
+
+async function init() {
+  const SQL = await initSqlJs({
+    locateFile: (file) => path.join(__dirname, 'node_modules', 'sql.js', 'dist', file),
+  });
+  if (fs.existsSync(DB_PATH)) {
+    db = new SQL.Database(fs.readFileSync(DB_PATH));
+  } else {
+    db = new SQL.Database();
+  }
+  db.run(SCHEMA);
+}
+
+/** Persiste o banco inteiro em disco (chamado após cada escrita). */
+function save() {
+  fs.writeFileSync(DB_PATH, Buffer.from(db.export()));
+}
+
+/** Consulta que retorna linhas como objetos. */
+function all(sql, params = []) {
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+  const rows = [];
+  while (stmt.step()) rows.push(stmt.getAsObject());
+  stmt.free();
+  return rows;
+}
+
+/** Executa escrita e persiste. */
+function run(sql, params = []) {
+  db.run(sql, params);
+  save();
+}
+
+/** Retorna o id gerado pela última escrita com AUTOINCREMENT. */
+function lastId() {
+  const r = all('SELECT last_insert_rowid() AS id');
+  return r.length ? r[0].id : null;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+/** Registra uma entrada de auditoria (todas as alterações ficam com data/hora). */
+function logAuditoria(entidade, acao, detalhe) {
+  run(
+    'INSERT INTO auditoria (ts, entidade, acao, detalhe) VALUES (?, ?, ?, ?)',
+    [nowIso(), entidade, acao, detalhe]
+  );
+}
+
+module.exports = { init, all, run, lastId, nowIso, logAuditoria, save, DB_PATH };
