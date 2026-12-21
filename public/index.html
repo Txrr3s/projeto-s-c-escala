@@ -25,6 +25,7 @@
       <button class="tab-btn" data-tab="exportacao">Exportação</button>
     </nav>
     <div class="topbar-acoes">
+      <button class="btn btn-conta" id="btn-conta" title="Minha conta" hidden>👤 <span id="conta-label"></span><span class="conta-badge" id="conta-badge" hidden></span></button>
       <button class="btn btn-tema" id="btn-tema" title="Usar tema escuro" aria-label="Alternar entre tema claro e escuro">🌙</button>
     </div>
   </header>
@@ -321,9 +322,116 @@
     </div>
   </div>
 
+  <!-- Gate de login (tela cheia; visível até autenticar) -->
+  <div class="login-overlay" id="login-overlay">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="logo">S</div>
+        <div>
+          <strong>Projeto S.C</strong><br>
+          <span class="muted">Agenda de profissionais · turnos 12h</span>
+        </div>
+      </div>
+
+      <form id="form-login">
+        <h3>Entrar</h3>
+        <label class="field">E-mail
+          <input type="email" id="login-email" required autocomplete="username" placeholder="seu@email" />
+        </label>
+        <label class="field">Senha
+          <input type="password" id="login-senha" required autocomplete="current-password" placeholder="••••••" />
+        </label>
+        <p class="login-erro" id="login-erro" hidden></p>
+        <button type="submit" class="btn btn-primary btn-largo" id="btn-login-entrar">Entrar</button>
+      </form>
+
+      <form id="form-pedido" hidden>
+        <h3>Pedir acesso</h3>
+        <p class="muted" style="margin-bottom: 10px;">Novas contas precisam ser aprovadas por alguém já cadastrado. Seu pedido chega para quem estiver logado.</p>
+        <label class="field">Nome
+          <input type="text" id="pedido-nome" required maxlength="120" placeholder="Seu nome" />
+        </label>
+        <label class="field">E-mail
+          <input type="email" id="pedido-email" required placeholder="seu@email" />
+        </label>
+        <label class="field">Senha
+          <input type="password" id="pedido-senha" required minlength="4" placeholder="mínimo 4 caracteres" />
+        </label>
+        <p class="login-erro" id="pedido-erro" hidden></p>
+        <button type="submit" class="btn btn-primary btn-largo">Enviar pedido de acesso</button>
+      </form>
+
+      <p class="login-troca">
+        <button type="button" class="btn-link" id="login-troca-modo">Não tem conta? Pedir acesso</button>
+      </p>
+    </div>
+  </div>
+
+  <!-- Modal: minha conta (perfil, senhas, pedidos pendentes, sair) -->
+  <div class="modal-overlay" id="modal-conta" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-conta-titulo">
+      <div class="modal-header">
+        <h3 id="modal-conta-titulo">👤 Minha conta</h3>
+        <button class="btn btn-sm" id="modal-conta-fechar" title="Fechar">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Conectado como <strong id="conta-nome"></strong> (<span id="conta-email"></span>)</p>
+
+        <div id="conta-pedidos-wrap" hidden>
+          <h4 class="conta-secao">Pedidos de acesso aguardando aprovação</h4>
+          <div id="conta-pedidos"></div>
+        </div>
+
+        <h4 class="conta-secao">Alterar senha</h4>
+        <form id="form-senha">
+          <div class="form-row">
+            <label class="field">Senha atual
+              <input type="password" id="senha-atual" required autocomplete="current-password" />
+            </label>
+            <label class="field">Nova senha
+              <input type="password" id="senha-nova" required minlength="4" autocomplete="new-password" />
+            </label>
+            <label class="field">Confirmar nova
+              <input type="password" id="senha-nova2" required minlength="4" autocomplete="new-password" />
+            </label>
+            <button type="submit" class="btn btn-primary">Alterar senha</button>
+          </div>
+        </form>
+
+        <div class="modal-acoes mt-20">
+          <button class="btn btn-perigo" id="btn-sair" title="Encerrar sessão neste dispositivo">🚪 Sair da conta</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: primeira vez aqui (contas novas) -->
+  <div class="modal-overlay" id="modal-boas-vindas" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="boas-vindas-titulo">
+      <div class="modal-header">
+        <h3 id="boas-vindas-titulo">👋 Primeira vez aqui!</h3>
+      </div>
+      <div class="modal-body">
+        <p>Que bom ter você no time. Um resumo rápido de como o app funciona:</p>
+        <ul class="boas-vindas-lista">
+          <li><strong>📅 Escala</strong> — clique numa célula para escalar o profissional do turno (T1 7h–19h, T2 19h–7h). Salvamento automático; dias passados ficam bloqueados para preservar o histórico.</li>
+          <li><strong>📇 Cadastro</strong> — profissionais, salários e chave PIX. O botão 🚫 marca dias de folga (a opção sai das células do dia).</li>
+          <li><strong>💰 Finanças</strong> — fechamento semanal: turnos × salário do turno, pagamentos e pendências.</li>
+          <li><strong>⬇ Exportação</strong> — relatórios em TXT, PDF ou imagem para WhatsApp.</li>
+          <li>🔄 <strong>Ao vivo</strong> — tudo que alguém altera aparece na hora nos outros computadores conectados.</li>
+        </ul>
+        <p class="muted">Dica: troque sua senha no painel 👤 Minha conta (canto superior direito).</p>
+        <div class="modal-acoes mt-20">
+          <button class="btn btn-primary" id="btn-boas-vindas-ok">Começar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast"></div>
 
   <script src="/vendor/chart.js/chart.umd.js"></script>
+  <script src="/auth.js"></script>
   <script src="/app.js"></script>
   <script src="/cadastro.js"></script>
   <script src="/financas.js"></script>

@@ -59,6 +59,21 @@ CREATE TABLE IF NOT EXISTS folgas (
   UNIQUE(prof_id, data)
 );
 
+CREATE TABLE IF NOT EXISTS contas (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome            TEXT NOT NULL,
+  email           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  senha_hash      TEXT NOT NULL,
+  salt            TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'pendente', -- pendente | ativa | rejeitada
+  primeiro_acesso INTEGER NOT NULL DEFAULT 1,        -- 1 até o primeiro login (mensagem de boas-vindas)
+  criado_em       TEXT NOT NULL,
+  aprovado_por    TEXT NOT NULL DEFAULT '',
+  aprovado_em     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_contas_status ON contas(status);
+
 CREATE INDEX IF NOT EXISTS idx_escala_data ON escala(data);
 CREATE INDEX IF NOT EXISTS idx_pag_semana ON pagamentos(semana_ref);
 CREATE INDEX IF NOT EXISTS idx_aud_ts ON auditoria(ts);

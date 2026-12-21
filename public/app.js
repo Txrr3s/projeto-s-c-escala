@@ -55,6 +55,7 @@ async function api(url, opts) {
   let body = null;
   try { body = await res.json(); } catch { /* sem corpo */ }
   if (!res.ok) {
+    if (res.status === 401 && window.Auth) window.Auth.sessaoExpirou();
     throw new Error((body && body.erro) || `HTTP ${res.status}`);
   }
   return body;
@@ -926,12 +927,18 @@ document.getElementById('btn-tema').addEventListener('click', () => {
 });
 
 // ---------- Bootstrap ----------
+/** Carrega os dados do app — chamado pelo auth.js após login bem-sucedido. */
+async function carregarDadosDoApp() {
+  try { await carregarFolgas(); } catch (e) { toast('Erro ao carregar folgas: ' + e.message, 'erro'); }
+  carregarEscala();
+  atualizarAvisoPendencias();
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   configurarDataTopbar();
   aplicarTema(temaAtual(), false); // sincroniza o botão com o tema salvo (o <head> já aplicou a atributo)
   // Pré-preenche campos de data da exportação (mês atual)
   prepararExportacao();
-  try { await carregarFolgas(); } catch (e) { toast('Erro ao carregar folgas: ' + e.message, 'erro'); }
-  carregarEscala();
-  atualizarAvisoPendencias();
+  // Gate de login: sem sessão válida, o Auth mantém a tela de login visível
+  await Auth.aoArrancar();
 });

@@ -753,3 +753,123 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ===== Login / contas ===== */
+
+/* Gate de login em tela cheia (visível enquanto não autenticado) */
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--bg);
+  background-image: radial-gradient(900px 420px at 85% -10%, var(--primary-soft), transparent 60%);
+  animation: overlay-in 0.2s ease;
+}
+
+.login-overlay[hidden] { display: none; }
+
+.login-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 28px 26px;
+  animation: modal-in 0.28s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.login-brand .logo { flex-shrink: 0; }
+
+.login-card h3 { margin-bottom: 14px; font-size: 1.05rem; }
+
+.login-card .field { margin-bottom: 12px; }
+
+.login-card input { width: 100%; }
+
+.btn-largo { width: 100%; justify-content: center; margin-top: 6px; }
+
+.login-erro {
+  color: var(--red);
+  background: var(--red-soft);
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  margin-bottom: 12px;
+}
+
+.login-erro[hidden] { display: none; }
+
+.login-troca { margin-top: 14px; text-align: center; }
+
+.btn-link {
+  background: none;
+  border: none;
+  color: var(--primary);
+  font-size: 0.88rem;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.btn-link:hover { color: var(--primary-dark); }
+
+/* Botão de conta na topbar + contador de pedidos pendentes */
+.btn-conta { gap: 6px; }
+
+.conta-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.conta-badge[hidden] { display: none; }
+
+/* Painel da conta */
+.conta-secao {
+  margin: 18px 0 8px;
+  font-size: 0.82rem;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-soft);
+}
+
+.pedido-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pedido-linha:last-child { border-bottom: none; }
+
+/* Lista de boas-vindas (conta nova) */
+.boas-vindas-lista {
+  margin: 12px 0 12px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.92rem;
+}

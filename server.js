@@ -1,9 +1,13 @@
 /**
  * Servidor local — Express + sql.js.
- * App de gestão de escala de turnos 12h (único usuário, PC local).
+ * App de gestão de escala de turnos 12h.
+ * Múltiplas contas na rede local: login obrigatório, novas contas precisam
+ * de aprovação de uma conta existente, alterações sincronizam ao vivo (SSE).
  */
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
+const os = require('os');
 const db = require('./db');
 
 const app = express();
@@ -15,6 +19,224 @@ app.use('/vendor/chart.js', express.static(path.join(__dirname, 'node_modules/ch
 app.use('/vendor/sql.js', express.static(path.join(__dirname, 'node_modules/sql.js/dist')));
 app.use('/vendor/jspdf', express.static(path.join(__dirname, 'node_modules/jspdf/dist')));
 app.use('/vendor/jspdf-autotable', express.static(path.join(__dirname, 'node_modules/jspdf-autotable/dist')));
+
+// =========================================================
+// AUTENTICAÇÃO / CONTAS
+// =========================================================
+
+// ---------- Senhas (scrypt do crypto nativo; sem dependências externas) ----------
+
+function gerarSalt() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function hashSenha(senha, salt) {
+  return crypto.scryptSync(String(senha), salt, 64).toString('hex');
+}
+
+function senhaConfere(conta, senha) {
+  try {
+    const novo = Buffer.from(hashSenha(senha, conta.salt), 'hex');
+    const salvo = Buffer.from(conta.senha_hash, 'hex');
+    return novo.length === salvo.length && crypto.timingSafeEqual(novo, salvo);
+  } catch {
+    return false;
+  }
+}
+
+const emailValido = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim());
+
+// ---------- Sessões (em memória; reiniciar o servidor exige login de novo) ----------
+
+const sessoes = new Map(); // token -> { id, nome, email }
+
+function parseCookies(req) {
+  const saida = {};
+  for (const parte of String(req.headers.cookie || '').split(';')) {
+    const i = parte.indexOf('=');
+    if (i > 0) saida[parte.slice(0, i).trim()] = decodeURIComponent(parte.slice(i + 1).trim());
+  }
+  return saida;
+}
+
+function abrirSessao(res, conta) {
+  const token = crypto.randomBytes(24).toString('hex');
+  sessoes.set(token, { id: conta.id, nome: conta.nome, email: conta.email });
+  res.setHeader('Set-Cookie', `sc_sess=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
+}
+
+function fecharSessao(req, res) {
+  const token = parseCookies(req).sc_sess;
+  if (token) sessoes.delete(token);
+  res.setHeader('Set-Cookie', 'sc_sess=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+
+function usuarioDaReq(req) {
+  const token = parseCookies(req).sc_sess;
+  return (token && sessoes.get(token)) || null;
+}
+
+const nomeAutor = (req) => (usuarioDaReq(req) || {}).nome || 'sistema';
+
+// ---------- Sincronização ao vivo (Server-Sent Events) ----------
+
+const clientesSSE = new Set();
+
+/** Avisa todas as conexões ativas de uma alteração. Chamado após cada escrita. */
+function emitirDados(recurso, autor) {
+  const msg = `event: dados\ndata: ${JSON.stringify({ recurso, autor: autor || 'sistema', ts: Date.now() })}\n\n`;
+  for (const res of clientesSSE) {
+    try { res.write(msg); } catch { clientesSSE.delete(res); }
+  }
+}
+
+app.get('/api/events', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  if (!usuario) return res.status(401).json({ erro: 'Não autenticado.' });
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  res.write(`event: conectado\ndata: ${JSON.stringify({ usuario: usuario.nome })}\n\n`);
+  clientesSSE.add(res);
+  req.on('close', () => clientesSSE.delete(res));
+});
+
+// ---------- Rotas públicas de autenticação (não exigem login) ----------
+
+app.post('/api/auth/login', (req, res) => {
+  const { email, senha } = req.body || {};
+  if (!email || senha === undefined) return res.status(400).json({ erro: 'Informe e-mail e senha.' });
+  const contas = db.all('SELECT * FROM contas WHERE email = ?', [String(email).trim()]);
+  if (!contas.length || !senhaConfere(contas[0], senha)) {
+    return res.status(401).json({ erro: 'E-mail ou senha incorretos.' });
+  }
+  const conta = contas[0];
+  if (conta.status === 'pendente') {
+    return res.status(403).json({ erro: 'Sua conta aguarda aprovação de um usuário já cadastrado.' });
+  }
+  if (conta.status === 'rejeitada') {
+    return res.status(403).json({ erro: 'Seu pedido de acesso foi recusado. Fale com o responsável pelo app.' });
+  }
+  let primeiraAcesso = false;
+  if (conta.primeiro_acesso) {
+    db.run('UPDATE contas SET primeiro_acesso = 0 WHERE id = ?', [conta.id]);
+    primeiraAcesso = true;
+  }
+  abrirSessao(res, conta);
+  res.json({ id: conta.id, nome: conta.nome, email: conta.email, primeiraAcesso });
+});
+
+app.post('/api/auth/pedido', (req, res) => {
+  const { nome, email, senha } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Informe seu nome.' });
+  if (!emailValido(email)) return res.status(400).json({ erro: 'E-mail inválido.' });
+  if (!senha || String(senha).length < 4) return res.status(400).json({ erro: 'A senha deve ter ao menos 4 caracteres.' });
+  const existentes = db.all('SELECT id, status FROM contas WHERE email = ?', [String(email).trim()]);
+  if (existentes.length) {
+    if (existentes[0].status === 'ativa') return res.status(409).json({ erro: 'Já existe uma conta ativa com esse e-mail.' });
+    if (existentes[0].status === 'pendente') return res.status(409).json({ erro: 'Já existe um pedido pendente com esse e-mail.' });
+    // rejeitada antes → permite pedir de novo (reativa o registro)
+    const salt = gerarSalt();
+    db.run(
+      'UPDATE contas SET nome = ?, senha_hash = ?, salt = ?, status = \'pendente\', criado_em = ?, aprovado_por = \'\', aprovado_em = NULL WHERE id = ?',
+      [String(nome).trim(), hashSenha(senha, salt), salt, db.nowIso(), existentes[0].id]
+    );
+    db.logAuditoria('conta', 'criar', `Pedido de acesso reenviado: ${nome} (${String(email).trim()})`);
+    emitirDados('contas', String(nome).trim());
+    return res.json({ ok: true });
+  }
+  const salt = gerarSalt();
+  db.run(
+    'INSERT INTO contas (nome, email, senha_hash, salt, status, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'pendente\', 1, ?)',
+    [String(nome).trim(), String(email).trim(), hashSenha(senha, salt), salt, db.nowIso()]
+  );
+  db.logAuditoria('conta', 'criar', `Novo pedido de acesso: ${nome} (${String(email).trim()})`);
+  emitirDados('contas', String(nome).trim());
+  res.json({ ok: true });
+});
+
+// ---------- A partir daqui, toda rota /api exige sessão válida ----------
+
+app.use('/api', (req, res, next) => {
+  if (usuarioDaReq(req)) return next();
+  res.status(401).json({ erro: 'Não autenticado.' });
+});
+
+app.get('/api/auth/eu', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const pendentes = db.all('SELECT COUNT(*) AS n FROM contas WHERE status = \'pendente\'')[0].n;
+  res.json({ ...usuario, pedidosPendentes: pendentes });
+});
+
+app.post('/api/auth/sair', (req, res) => {
+  fecharSessao(req, res);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/senha', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const { atual, nova } = req.body || {};
+  if (!nova || String(nova).length < 4) return res.status(400).json({ erro: 'A nova senha deve ter ao menos 4 caracteres.' });
+  const contas = db.all('SELECT * FROM contas WHERE id = ?', [usuario.id]);
+  if (!contas.length || !senhaConfere(contas[0], atual || '')) {
+    return res.status(401).json({ erro: 'Senha atual incorreta.' });
+  }
+  const salt = gerarSalt();
+  db.run('UPDATE contas SET senha_hash = ?, salt = ? WHERE id = ?', [hashSenha(nova, salt), salt, usuario.id]);
+  db.logAuditoria('conta', 'editar', `Senha alterada por ${usuario.nome}`);
+  emitirDados('contas', usuario.nome);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/pedidos', (req, res) => {
+  const rows = db.all(
+    'SELECT id, nome, email, criado_em FROM contas WHERE status = \'pendente\' ORDER BY criado_em ASC'
+  );
+  res.json(rows);
+});
+
+app.post('/api/auth/pedidos/:id/aprovar', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const id = Number(req.params.id);
+  const contas = db.all('SELECT id, nome, email, status FROM contas WHERE id = ?', [id]);
+  if (!contas.length) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+  if (contas[0].status !== 'pendente') return res.status(409).json({ erro: 'Este pedido não está mais pendente.' });
+  db.run(
+    'UPDATE contas SET status = \'ativa\', aprovado_por = ?, aprovado_em = ? WHERE id = ?',
+    [usuario.nome, db.nowIso(), id]
+  );
+  db.logAuditoria('conta', 'aprovar', `Conta aprovada: ${contas[0].nome} (${contas[0].email}) por ${usuario.nome}`);
+  emitirDados('contas', usuario.nome);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/pedidos/:id/rejeitar', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const id = Number(req.params.id);
+  const contas = db.all('SELECT id, nome, email, status FROM contas WHERE id = ?', [id]);
+  if (!contas.length) return res.status(404).json({ erro: 'Pedido não encontrado.' });
+  if (contas[0].status !== 'pendente') return res.status(409).json({ erro: 'Este pedido não está mais pendente.' });
+  db.run('UPDATE contas SET status = \'rejeitada\' WHERE id = ?', [id]);
+  db.logAuditoria('conta', 'rejeitar', `Pedido recusado: ${contas[0].nome} (${contas[0].email}) por ${usuario.nome}`);
+  emitirDados('contas', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** Conta admin padrão: criada no primeiro boot (ou via SC_ADMIN_EMAIL/SC_ADMIN_SENHA). */
+function semearAdminPadrao() {
+  const ativas = db.all('SELECT COUNT(*) AS n FROM contas WHERE status = \'ativa\'')[0].n;
+  if (ativas > 0) return;
+  const email = process.env.SC_ADMIN_EMAIL || 'admin@escala.local';
+  const senha = process.env.SC_ADMIN_SENHA || 'admin123';
+  const nome = process.env.SC_ADMIN_NOME || 'Administrador';
+  const salt = gerarSalt();
+  db.run(
+    'INSERT INTO contas (nome, email, senha_hash, salt, status, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'ativa\', 1, ?)',
+    [nome, email, hashSenha(senha, salt), salt, db.nowIso()]
+  );
+  console.log(`Conta admin padrão criada → e-mail: ${email} | senha: ${senha} (troque a senha no painel de conta)`);
+}
 
 function fmtData(d) {
   // Data local (YYYY-MM-DD). toISOString() usaria UTC e à noite no Brasil
@@ -46,6 +268,7 @@ app.post('/api/profissionais', (req, res) => {
     );
     const id = db.lastId();
     db.logAuditoria('profissional', 'criar', `Profissional "${nome}" cadastrado (T1: R$${salario_t1 || 0}, T2: R$${salario_t2 || 0})`);
+    emitirDados('profissionais', nomeAutor(req));
     res.json({ id });
   } catch (e) {
     if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe um profissional com esse nome.' });
@@ -77,6 +300,7 @@ app.put('/api/profissionais/:id', (req, res) => {
   if (chave_pix !== undefined && chave_pix !== antes.chave_pix) partes.push('chave PIX alterada');
   if (ativo !== undefined && Number(ativo) !== antes.ativo) partes.push(ativo ? 'reativado' : 'desativado');
   db.logAuditoria('profissional', 'editar', `${antes.nome}: ${partes.join('; ') || 'sem mudanças visíveis'}`);
+  emitirDados('profissionais', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -89,6 +313,7 @@ app.delete('/api/profissionais/:id', (req, res) => {
   db.run('UPDATE escala SET prof_t1 = NULL WHERE prof_t1 = ?', [id]);
   db.run('UPDATE escala SET prof_t2 = NULL WHERE prof_t2 = ?', [id]);
   db.logAuditoria('profissional', 'excluir', `Profissional "${atual[0].nome}" desativado (id ${id})`);
+  emitirDados('profissionais', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -245,6 +470,7 @@ app.post('/api/folgas', (req, res) => {
   if (dup.length) return res.status(409).json({ erro: 'Já existe folga cadastrada para essa data.' });
   db.run('INSERT INTO folgas (prof_id, data, criado_em) VALUES (?, ?, ?)', [p[0].id, data, db.nowIso()]);
   db.logAuditoria('profissional', 'editar', `Folga de ${p[0].nome}: ${data}`);
+  emitirDados('folgas', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -257,6 +483,7 @@ app.delete('/api/folgas/:id', (req, res) => {
   if (!row.length) return res.status(404).json({ erro: 'Folga não encontrada.' });
   db.run('DELETE FROM folgas WHERE id = ?', [Number(req.params.id)]);
   db.logAuditoria('profissional', 'editar', `Folga removida de ${row[0].nome}: ${row[0].data}`);
+  emitirDados('folgas', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -380,6 +607,7 @@ app.post('/api/escala', (req, res) => {
     db.run('INSERT INTO escala (data, prof_t1, prof_t2, atualizado_em) VALUES (?, ?, ?, ?)', [data, p1, p2, db.nowIso()]);
     db.logAuditoria('escala', 'criar', `Escala ${data} definida: T1=${p1 || 'vazio'}, T2=${p2 || 'vazio'}`);
   }
+  emitirDados('escala', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -413,6 +641,7 @@ app.post('/api/escala/copiar-semana', (req, res) => {
   }
   db.save();
   db.logAuditoria('escala', 'editar', `Semana copiada: ${fmtData(segO)} → ${fmtData(segD)} (${copiado} dias)`);
+  emitirDados('escala', nomeAutor(req));
   res.json({ ok: true, copiado });
 });
 
@@ -445,6 +674,7 @@ app.post('/api/pagamentos', (req, res) => {
   );
   const p = db.all('SELECT nome FROM profissionais WHERE id = ?', [Number(profissional_id)])[0];
   db.logAuditoria('pagamento', 'pagar', `${p ? p.nome : 'id ' + profissional_id}: R$${Number(valor) || 0} (semana ${semana_ref}${obs ? ', obs: ' + obs : ''})`);
+  emitirDados('pagamentos', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -458,6 +688,7 @@ app.delete('/api/pagamentos/:id', (req, res) => {
   if (!row.length) return res.status(404).json({ erro: 'Pagamento não encontrado.' });
   db.run('DELETE FROM pagamentos WHERE id = ?', [id]);
   db.logAuditoria('pagamento', 'estornar', `Estornado pagamento #${id}: ${row[0].nome}, R$${row[0].valor}, semana ${row[0].semana_ref}`);
+  emitirDados('pagamentos', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -561,6 +792,7 @@ app.post('/api/admin/limpar', (req, res) => {
   db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas')`);
   db.save();
   db.logAuditoria('sistema', 'limpar', 'Banco de dados limpo a pedido do usuário (todas as tabelas zeradas)');
+  emitirDados('sistema', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -917,9 +1149,25 @@ app.get('/api/exportar/escala', (req, res) => {
   }
 });
 
+/** IPs da rede local, para orientar outros computadores. */
+function ipsRedeLocal() {
+  const ips = [];
+  const ifs = os.networkInterfaces();
+  for (const nome of Object.keys(ifs)) {
+    for (const info of ifs[nome] || []) {
+      if (info.family === 'IPv4' && !info.internal) ips.push(info.address);
+    }
+  }
+  return ips;
+}
+
 db.init().then(() => {
+  semearAdminPadrao();
   app.listen(PORT, () => {
     console.log(`Escala SC rodando em http://localhost:${PORT}`);
+    for (const ip of ipsRedeLocal()) {
+      console.log(`  → outros computadores da rede: http://${ip}:${PORT}`);
+    }
     console.log(`Banco de dados: ${db.DB_PATH}`);
   });
 }).catch((e) => {
