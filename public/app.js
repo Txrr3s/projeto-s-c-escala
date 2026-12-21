@@ -245,14 +245,15 @@ function atualizarControlesEscala() {
 
 function celulaEscala(iso, bloqueado) {
   const title = bloqueado ? ' title="Dia que já passou — somente leitura"' : '';
+  // Célula nasce vazia → classe .vazio (placeholder itálico); setCelula ajusta depois
   return `
         <td data-dia="${iso}" data-turno="1"${title}>
-          <select class="celula-escala" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
+          <select class="celula-escala vazio" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
             ${opcoesProfissionais(null, iso)}
           </select>
         </td>
         <td data-dia="${iso}" data-turno="2"${title}>
-          <select class="celula-escala" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
+          <select class="celula-escala vazio" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
             ${opcoesProfissionais(null, iso)}
           </select>
         </td>`;
@@ -342,7 +343,10 @@ function setCelula(dataIso, turno, profId) {
   td.classList.remove('cel-vazia', 'cel-t1', 'cel-t2');
   td.classList.add(profId ? (turno === 1 ? 'cel-t1' : 'cel-t2') : 'cel-vazia');
   const sel = td.querySelector('select');
-  if (sel) sel.value = profId ? String(profId) : '';
+  if (sel) {
+    sel.value = profId ? String(profId) : '';
+    sel.classList.toggle('vazio', !profId); // itálico discreto enquanto a célula está vazia
+  }
 }
 
 // Troca no select -> salva imediatamente
