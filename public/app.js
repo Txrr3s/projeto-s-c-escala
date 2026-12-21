@@ -208,6 +208,7 @@ function turno1Header() { return '<span class="badge badge-turno1">Turno 1</span
 function turno2Header() { return '<span class="badge badge-turno2">Turno 2</span> 19h–7h'; }
 
 async function renderizarEscala() {
+  fecharCelulaPop();
   atualizarControlesEscala();
   if (App.vistaEscala === 'mes') await renderizarEscalaMensal();
   else await renderizarEscalaSemanal();
@@ -245,15 +246,18 @@ function atualizarControlesEscala() {
 
 function celulaEscala(iso, bloqueado) {
   const title = bloqueado ? ' title="Dia que já passou — somente leitura"' : '';
-  // Célula nasce vazia → classe .vazio (placeholder itálico); setCelula ajusta depois
+  // Chip customizado (botão + popup bonito); o <select> nativo fica oculto como fonte de verdade
+  const btn = bloqueado ? 'disabled' : '';
   return `
         <td data-dia="${iso}" data-turno="1"${title}>
-          <select class="celula-escala vazio" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
+          <button type="button" class="cel-btn vazio" ${btn}>— vazio —</button>
+          <select class="celula-escala" data-acao="escala" ${btn}>
             ${opcoesProfissionais(null, iso)}
           </select>
         </td>
         <td data-dia="${iso}" data-turno="2"${title}>
-          <select class="celula-escala vazio" data-acao="escala" ${bloqueado ? 'disabled' : ''}>
+          <button type="button" class="cel-btn vazio" ${btn}>— vazio —</button>
+          <select class="celula-escala" data-acao="escala" ${btn}>
             ${opcoesProfissionais(null, iso)}
           </select>
         </td>`;
@@ -345,9 +349,112 @@ function setCelula(dataIso, turno, profId) {
   const sel = td.querySelector('select');
   if (sel) {
     sel.value = profId ? String(profId) : '';
-    sel.classList.toggle('vazio', !profId); // itálico discreto enquanto a célula está vazia
+    sel.classList.toggle('vazio', !profId);
+  }
+  const btn = td.querySelector('.cel-btn');
+  if (btn) {
+    const p = profId ? profById(profId) : null;
+    btn.textContent = p ? p.nome : '— vazio —';
+    btn.classList.toggle('vazio', !p);
   }
 }
+
+// ===== Dropdown customizado das células da escala (substitui o popup nativo do SO) =====
+let celPop = null; // { sel, btn, el }
+
+function fecharCelulaPop(retornarFoco) {
+  if (!celPop) return;
+  const { el, btn } = celPop;
+  celPop = null;
+  el.remove();
+  if (retornarFoco) btn.focus();
+}
+
+function abrirCelulaPop(btn) {
+  fecharCelulaPop();
+  const td = btn.closest('td');
+  const sel = td.querySelector('select.celula-escala');
+  if (!sel || sel.disabled) return;
+
+  const iso = td.dataset.dia;
+  const turno = td.dataset.turno;
+  const dow = new Date(iso + 'T12:00:00').getDay();
+
+  const el = document.createElement('div');
+  el.className = 'cel-pop';
+  el.setAttribute('role', 'listbox');
+  el.innerHTML = `
+    <div class="cel-pop-head">${DIAS_SEMANA[dow]} · ${fmtBR(iso)} — <span class="badge badge-turno${turno}">Turno ${turno}</span></div>
+    ${[...sel.options].map(o => {
+      const atual = o.value === sel.value;
+      return `<button type="button" role="option" aria-selected="${atual}" class="cel-pop-item${atual ? ' sel' : ''}" data-valor="${o.value}" ${o.disabled ? 'disabled' : ''}>${o.disabled ? '🚫 ' : atual ? '✓ ' : ''}${escapeHtml(o.textContent)}</button>`;
+    }).join('')}
+  `;
+  document.body.appendChild(el);
+  celPop = { sel, btn, el };
+  posicionarCelulaPop();
+
+  // Foca o item atual (ou o primeiro habilitado) para navegação por teclado.
+  // preventScroll: sem isso, o foco rola a página e o handler de scroll reposicionaria/fecharia na hora
+  const primeiro = el.querySelector('.cel-pop-item.sel:not(:disabled)') || el.querySelector('.cel-pop-item:not(:disabled)');
+  if (primeiro) primeiro.focus({ preventScroll: true });
+}
+
+// Posiciona o popup junto ao botão: abaixo dele; sem espaço, vira para cima; clamp horizontal.
+// Chamado também em scroll/resize, então o popup acompanha o botão em vez de fechar.
+function posicionarCelulaPop() {
+  if (!celPop) return;
+  const GAP = 6, M = 8;
+  const r = celPop.btn.getBoundingClientRect();
+  const el = celPop.el;
+  el.style.width = Math.max(r.width, 240) + 'px';
+  const popH = el.offsetHeight, popW = el.offsetWidth;
+  let y = r.bottom + GAP;
+  if (y + popH > window.innerHeight - M) y = Math.max(M, r.top - popH - GAP);
+  el.style.left = Math.min(Math.max(M, r.left), window.innerWidth - popW - M) + 'px';
+  el.style.top = y + 'px';
+}
+
+// Clipe da célula alterna o popup; clicar no mesmo clipe fecha
+document.getElementById('escala-tbody').addEventListener('click', (e) => {
+  const btn = e.target.closest('.cel-btn');
+  if (!btn || btn.disabled) return;
+  if (celPop && celPop.btn === btn) { fecharCelulaPop(); return; }
+  abrirCelulaPop(btn);
+});
+
+// Fora do popup, scroll da página, resize ou Escape fecham/reposicionam (scroll interno do popup não)
+document.addEventListener('click', (e) => {
+  if (!celPop) return;
+  if (celPop.el.contains(e.target) || e.target.closest('.cel-btn')) return;
+  fecharCelulaPop();
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharCelulaPop(true); });
+window.addEventListener('scroll', (e) => {
+  if (celPop && celPop.el.contains(e.target)) return;
+  posicionarCelulaPop();
+}, true);
+window.addEventListener('resize', posicionarCelulaPop);
+
+// Setas navegam os itens do popup
+document.addEventListener('keydown', (e) => {
+  if (!celPop || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+  e.preventDefault();
+  const itens = [...celPop.el.querySelectorAll('.cel-pop-item:not(:disabled)')];
+  const i = itens.indexOf(document.activeElement);
+  const prox = e.key === 'ArrowDown' ? Math.min(itens.length - 1, i + 1) : Math.max(0, i - 1);
+  if (itens[prox]) itens[prox].focus();
+});
+
+// Escolher item: escreve no select oculto e dispara change (lógica de salvamento existente)
+document.addEventListener('click', (e) => {
+  const item = e.target.closest('.cel-pop-item');
+  if (!item || item.disabled || !celPop) return;
+  const { sel } = celPop;
+  fecharCelulaPop();
+  sel.value = item.dataset.valor;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+});
 
 // Troca no select -> salva imediatamente
 document.getElementById('escala-tbody').addEventListener('change', async (e) => {
