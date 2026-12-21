@@ -95,6 +95,15 @@ function semanaLabel(mondayDate) {
   return `${fmtBR(fmtDateISO(mondayDate))} a ${fmtBR(fmtDateISO(sunday))}`;
 }
 
+// Intervalo compacto para a coluna SEMANA: "30/11 → 06/12" (com ano quando cruza)
+function semanaCurta(mondayDate) {
+  const sunday = addDays(mondayDate, 6);
+  const mi = fmtDateISO(mondayDate), si = fmtDateISO(sunday);
+  const md = `${mi.slice(8)}/${mi.slice(5, 7)}`;
+  const sd = `${si.slice(8)}/${si.slice(5, 7)}`;
+  return mi.slice(0, 4) === si.slice(0, 4) ? `${md} → ${sd}` : `${md}/${mi.slice(2, 4)} → ${sd}/${si.slice(2, 4)}`;
+}
+
 function mesLabel(d) {
   const s = d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -311,8 +320,17 @@ async function renderizarEscalaMensal() {
       const iso = fmtDateISO(d);
       const dow = d.getDay();
       const fds = dow === 0 || dow === 6;
+      const monday = new Date(mondayKey + 'T12:00:00');
+      const encerrada = dias.every(d => fmtDateISO(d) < hoje);
+      const atual = diffSemanas(monday) === 0;
       const celulaSemana = idx === 0
-        ? `<td class="celula-semana" rowspan="${dias.length}">${semanaLabel(new Date(mondayKey + 'T12:00:00'))}${dias.every(d => fmtDateISO(d) < hoje) ? '<br>🔒 encerrada' : ''}</td>`
+        ? `<td class="celula-semana${atual ? ' sem-atual' : ''}${encerrada ? ' sem-encerrada' : ''}" rowspan="${dias.length}">
+            <div class="sem-card">
+              <span class="sem-range">${semanaCurta(monday)}</span>
+              ${atual ? '<span class="sem-chip chip-atual">atual</span>' : ''}
+              ${encerrada ? '<span class="sem-chip chip-encerrada">🔒 encerrada</span>' : ''}
+            </div>
+          </td>`
         : '';
       rows += `
       <tr class="${iso === hoje ? 'row-hoje' : ''}">
