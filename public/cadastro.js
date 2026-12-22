@@ -257,7 +257,8 @@ document.getElementById('prof-tbody').addEventListener('click', async (e) => {
   }
 
   if (acao === 'excluir') {
-    if (!confirm(`Desativar "${p.nome}"? O histórico de escala e pagamentos é preservado.`)) return;
+    const ok = await UI.confirmar('Desativar profissional', `Deseja desativar <strong>${escapeHtml(p.nome)}</strong>? O histórico de escala e pagamentos é preservado.`, { confirmarTexto: 'Desativar', perigo: true });
+    if (!ok) return;
     try {
       await api(`/api/profissionais/${id}`, { method: 'DELETE' });
       toast('Profissional desativado.', 'ok');

@@ -255,7 +255,7 @@ function atualizarControlesEscala() {
   const nota = document.getElementById('escala-nota');
   if (nota) {
     const estado = estadoPeriodoEscala();
-    nota.textContent = estado === 'aberto'
+    nota.innerHTML = estado === 'aberto'
       ? 'Selecione o profissional em cada célula para agendar; deixe vazio para remover. Salvamento automático.'
       : estado === 'parcial'
         ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-lock"></use></svg> Dias que já passaram ficam somente leitura; da hoje em diante é editável.'
@@ -400,6 +400,7 @@ function fecharCelulaPop(retornarFoco) {
 
 function abrirCelulaPop(btn) {
   fecharCelulaPop();
+  if (window.UI) window.UI.fecharSelectPop(); // nunca dois popups ao mesmo tempo
   const td = btn.closest('td');
   const sel = td.querySelector('select.celula-escala');
   if (!sel || sel.disabled) return;
@@ -415,7 +416,7 @@ function abrirCelulaPop(btn) {
     <div class="cel-pop-head">${DIAS_SEMANA[dow]} · ${fmtBR(iso)} — <span class="badge badge-turno${turno}">Turno ${turno}</span></div>
     ${[...sel.options].map(o => {
       const atual = o.value === sel.value;
-      return `<button type="button" role="option" aria-selected="${atual}" class="cel-pop-item${atual ? ' sel' : ''}" data-valor="${o.value}" ${o.disabled ? 'disabled' : ''}>${o.disabled ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> ' : atual ? '✓ ' : ''}${escapeHtml(o.textContent)}</button>`;
+      return `<button type="button" role="option" aria-selected="${atual}" class="cel-pop-item${atual ? ' sel' : ''}" data-valor="${o.value}" ${o.disabled ? 'disabled' : ''}>${o.disabled ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> ' : atual ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-check"></use></svg> ' : ''}${escapeHtml(o.textContent)}</button>`;
     }).join('')}
   `;
   document.body.appendChild(el);
@@ -798,8 +799,9 @@ document.addEventListener('click', async (e) => {
   const semana = btn.dataset.semana;
   const faltam = Number(btn.dataset.faltam);
   const p = profById(id);
-  const entrada = prompt(
-    `Registrar pagamento para ${p ? p.nome : '#' + id} (semana ${fmtBR(semana)}):\nValor em aberto: ${fmtMoeda(faltam)}:`,
+  const entrada = await UI.pedirValor(
+    'Registrar pagamento',
+    `Profissional: <strong>${escapeHtml(p ? p.nome : '#' + id)}</strong> · Semana: ${fmtBR(semana)} · Em aberto: <strong>${fmtMoeda(faltam)}</strong>`,
     faltam ? faltam.toFixed(2) : ''
   );
   if (entrada === null) return;

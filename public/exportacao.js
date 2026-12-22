@@ -51,7 +51,8 @@ document.getElementById('btn-exportar').addEventListener('click', async () => {
   const formato = document.getElementById('exp-formato').value;
 
   if (!de && !ate) {
-    if (!confirm('Nenhum período informado — exportar TUDO?')) return;
+    const okTudo = await UI.confirmar('Exportar tudo', 'Nenhum período informado — exportar <strong>TUDO</strong>?', { confirmarTexto: 'Exportar tudo' });
+    if (!okTudo) return;
   }
 
   const params = new URLSearchParams();
@@ -154,7 +155,7 @@ async function exportarEscalaSelecionada() {
       const dias = await obterDiasEscala(tipo, periodo);
       const blob = await gerarPngEscala(tipo, periodo, dias);
       baixarBlob(blob, tipo === 'mes' ? `escala-${periodo}.png` : `escala-semana-${periodo}.png`);
-      toast('Imagem gerada! É só mandar no grupo. 📲', 'ok');
+      toast('Imagem gerada! É só mandar no grupo.', 'ok');
       fecharModalExportarEscala();
     } catch (e) {
       toast('Erro ao gerar imagem: ' + e.message, 'erro');

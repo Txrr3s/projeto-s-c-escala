@@ -44,9 +44,9 @@
             <button type="button" class="vista-btn active" data-vista="mes" id="btn-vista-mes" title="Montar a escala do mês inteiro"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar"></use></svg> Mensal</button>
             <button type="button" class="vista-btn" data-vista="semana" id="btn-vista-semana" title="Visualizar semana a semana"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar-check"></use></svg> Semanal</button>
           </div>
-          <button class="btn" id="btn-periodo-anterior" title="Período anterior">‹ Anterior</button>
+          <button class="btn" id="btn-periodo-anterior" title="Período anterior"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-caret-left"></use></svg> Anterior</button>
           <button class="btn btn-primary" id="btn-periodo-atual" title="Voltar ao mês/semana atual">Período atual</button>
-          <button class="btn" id="btn-periodo-proximo" title="Próximo período">Próximo ›</button>
+          <button class="btn" id="btn-periodo-proximo" title="Próximo período">Próximo <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-caret-right"></use></svg></button>
           <button class="btn" id="btn-balancear" title="Preenche automaticamente apenas as células vazias da semana atual, equilibrando os turnos"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-scales"></use></svg> Balancear semana</button>
           <button class="btn" id="btn-copiar-semana" title="Copia a escala da semana anterior para esta"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-clipboard"></use></svg> Copiar semana anterior</button>
           <button class="btn" id="btn-importar" title="Importa a disponibilidade/folga que as profissionais mandaram no grupo (modelo padrão)"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-tray-arrow-down"></use></svg> Importar do grupo</button>
@@ -135,9 +135,9 @@
       <div class="flex-between" style="margin-bottom: 16px;">
         <h2 class="section-title" style="margin:0;">Finanças</h2>
         <div class="form-row">
-          <button class="btn" id="fin-anterior">‹ Semana</button>
+          <button class="btn" id="fin-anterior"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-caret-left"></use></svg> Semana</button>
           <button class="btn btn-primary" id="fin-atual">Semana atual</button>
-          <button class="btn" id="fin-proxima">Semana ›</button>
+          <button class="btn" id="fin-proxima">Semana <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-caret-right"></use></svg></button>
           <span class="muted" id="fin-semana-label"></span>
         </div>
       </div>
@@ -226,8 +226,8 @@
           </label>
           <label class="field">Formato
             <select id="exp-formato">
-              <option value="pdf">PDF</option>
-              <option value="txt">TXT</option>
+              <option value="pdf" data-icon="file-pdf">PDF</option>
+              <option value="txt" data-icon="file-text">TXT</option>
             </select>
           </label>
           <button class="btn btn-primary" id="btn-exportar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar</button>
@@ -302,8 +302,8 @@
         <div class="form-row" style="align-items: flex-end;">
           <label class="field">Tipo de período
             <select id="exp-escala-tipo">
-              <option value="mes">📅 Mês</option>
-              <option value="semana">🗓️ Semana</option>
+              <option value="mes" data-icon="calendar">Mês</option>
+              <option value="semana" data-icon="calendar-check">Semana</option>
             </select>
           </label>
           <label class="field" id="campo-exp-escala-periodo">Qual período
@@ -311,9 +311,9 @@
           </label>
           <label class="field">Formato
             <select id="exp-escala-formato">
-              <option value="txt">TXT</option>
-              <option value="pdf">PDF</option>
-              <option value="png">🖼️ Imagem (WhatsApp)</option>
+              <option value="txt" data-icon="file-text">TXT</option>
+              <option value="pdf" data-icon="file-pdf">PDF</option>
+              <option value="png" data-icon="image">Imagem (WhatsApp)</option>
             </select>
           </label>
         </div>
@@ -473,6 +473,7 @@
   <div id="toast"></div>
 
   <script src="/vendor/chart.js/chart.umd.js"></script>
+  <script src="/ui.js"></script>
   <script src="/auth.js"></script>
   <script src="/app.js"></script>
   <script src="/importar.js"></script>

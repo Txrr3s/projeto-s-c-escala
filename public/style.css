@@ -279,7 +279,7 @@ h2.section-title {
 
 .vista-btn:hover:not(.active) { background: var(--bg); color: var(--text); }
 
-.vista-btn.active { background: var(--primary); color: #fff; }
+.vista-btn.active { background: var(--primary); color: var(--primary-foreground); }
 
 /* ===== Formulários ===== */
 label.field {
@@ -495,6 +495,58 @@ select.celula-escala { display: none; }
 .cel-pop-item:focus-visible { outline: none; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--primary); }
 .cel-pop-item.sel { color: var(--primary); font-weight: 600; }
 .cel-pop-item:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ===== Selects customizados (ui.js: trigger + mesmo popup .cel-pop) ===== */
+.sc-select-nativo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+  margin: -1px;
+}
+
+/* Trigger com a mesma geometria dos inputs (.field input) e hover de .btn outline */
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font: inherit;
+  font-size: 0.875rem;
+  padding: 8px 12px;
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--background);
+  color: var(--text);
+  cursor: pointer;
+  transition: var(--trans);
+  text-align: left;
+}
+
+.select-trigger:hover { background: var(--accent); color: var(--accent-foreground); }
+.select-trigger:active { transform: scale(0.98); }
+.select-trigger:focus-visible,
+.select-trigger.aberto {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
+}
+
+.select-trigger .select-trigger-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-caret { color: var(--text-soft); transition: transform 0.15s; }
+.select-trigger.aberto .select-caret { transform: rotate(180deg); }
 
 /* ===== Badges (shape da biblioteca: rounded-md) ===== */
 .badge {

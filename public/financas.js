@@ -150,8 +150,9 @@ document.getElementById('fin-tbody').addEventListener('click', async (e) => {
   if (!p) return;
 
   const faltam = l ? Math.max(0, l.deve - l.pago) : 0;
-  const entrada = prompt(
-    `Registrar pagamento para ${p.nome} (semana ${fmtDateISO(App.semanaAtual)}):\nValor (devido: ${fmtMoeda(faltam)}):`,
+  const entrada = await UI.pedirValor(
+    'Registrar pagamento',
+    `Profissional: <strong>${escapeHtml(p.nome)}</strong> · Semana: ${fmtDateISO(App.semanaAtual)} · Devido: <strong>${fmtMoeda(faltam)}</strong>`,
     faltam ? faltam.toFixed(2) : ''
   );
   if (entrada === null) return; // cancelou
@@ -199,7 +200,8 @@ async function renderizarHistoricoPagamentos() {
 document.getElementById('pag-tbody').addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-acao="estornar"]');
   if (!btn) return;
-  if (!confirm('Estornar este pagamento?')) return;
+  const okEstorno = await UI.confirmar('Estornar pagamento', 'Deseja estornar este pagamento? O valor volta para <strong>em aberto</strong> da semana.', { confirmarTexto: 'Estornar', perigo: true });
+  if (!okEstorno) return;
   try {
     await api(`/api/pagamentos/${btn.dataset.id}`, { method: 'DELETE' });
     toast('Pagamento estornado.', 'ok');
