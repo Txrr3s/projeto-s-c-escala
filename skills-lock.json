@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "skills": {
+    "pick-ui-library": {
+      "source": "emilkowalski/skills",
+      "sourceType": "github",
+      "skillPath": "skills/pick-ui-library/SKILL.md",
+      "computedHash": "ca6ef4c89f20f8dc2d9a50666453d59c41126e88ce579a4bcd185fb59805c384"
+    }
+  }
+}

@@ -348,7 +348,9 @@ table.data tr:hover td { background: color-mix(in oklab, var(--muted) 50%, trans
 /* ===== Tabela de escala ===== */
 table.escala td.fim-de-semana { background: var(--gray-soft); }
 
-table.escala tr.row-hoje td { background: var(--hoje); }
+/* Linha de hoje: amarelo só nas colunas estruturais (dia/data/semana); as células de
+   turno mantêm a cor de identidade (T1 azul, T2 roxo, vazia creme) via :not */
+table.escala tr.row-hoje td:not(.cel-t1):not(.cel-t2):not(.cel-vazia) { background: var(--hoje); }
 
 table.escala td.celula-semana {
   vertical-align: top;
@@ -795,10 +797,10 @@ html[data-theme="escuro"] {
 html[data-theme="escuro"] .tab-btn:hover,
 html[data-theme="escuro"] .vista-btn:hover:not(.active) { background: var(--surface-2); }
 
-/* Linha de "hoje" continua laranja vibrante; texto escuro por cima para legibilidade.
-   O select precisa de regra própria: a regra global input/select { color: var(--text) } vence herança. */
-html[data-theme="escuro"] table.escala tr.row-hoje td,
-html[data-theme="escuro"] table.escala tr.row-hoje .cel-btn { color: #1e1e1e; }
+/* Linha de "hoje" continua laranja vibrante nas colunas estruturais; texto escuro por cima
+   para legibilidade. As células cel-* mantêm a cor de identidade (regra :not acima), então o
+   .cel-btn nelas usa a cor de texto normal do tema — não forçar #1e1e1e aqui. */
+html[data-theme="escuro"] table.escala tr.row-hoje td:not(.cel-t1):not(.cel-t2):not(.cel-vazia) { color: #1e1e1e; }
 
 /* ===== Botão de tema (sol/lua) ===== */
 .topbar-acoes { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-left: auto; }
