@@ -255,8 +255,8 @@ function desenharGrafico(dados) {
       datasets: [{
         label: metricaValor ? 'Valor devido (R$)' : 'Nº de turnos',
         data: dados.valores,
-        backgroundColor: 'rgba(123, 97, 255, 0.65)',
-        borderColor: '#7b61ff',
+        backgroundColor: (cssVars.getPropertyValue('--primary-alpha') || 'rgba(123, 97, 255, 0.65)').trim(),
+        borderColor: (cssVars.getPropertyValue('--primary') || '#7b61ff').trim(),
         borderWidth: 1,
         borderRadius: 4,
         maxBarThickness: 48,

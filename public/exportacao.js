@@ -291,21 +291,32 @@ function gerarPngEscala(tipo, periodo, dias) {
       canvas.height = PAD * 2 + HEAD_H + THEAD_H + Math.max(dias.length, 1) * ROW_H + TOTALS_H + FOOT_H;
       const ctx = canvas.getContext('2d');
       ctx.textBaseline = 'middle';
+      // Cores do design system (shadcn preset b2qLPNmGg) — acompanham o tema atual
+      const cssVars = getComputedStyle(document.documentElement);
+      const cv = (n, fb) => (cssVars.getPropertyValue(n) || fb).trim();
+      const C = {
+        bg: cv('--bg', '#f5f6f8'), surface: cv('--surface', '#ffffff'),
+        primary: cv('--primary', '#7b61ff'), primaryDark: cv('--primary-dark', '#5e44d6'),
+        text: cv('--text', '#1e1e1e'), textSoft: cv('--text-soft', '#6b7280'),
+        border: cv('--border', '#e4e6eb'), blue: cv('--blue', '#3b82f6'), blueSoft: cv('--blue-soft', '#eaf2fe'),
+        purple: cv('--purple', '#8b5cf6'), purpleSoft: cv('--purple-soft', '#f1ecfe'),
+        hoje: cv('--hoje', '#ffae00'), amberSoft: cv('--amber-soft', '#fdf3e0'), graySoft: cv('--gray-soft', '#e8e9ee'),
+      };
 
       // Fundo geral
-      ctx.fillStyle = '#f5f6f8';
+      ctx.fillStyle = C.bg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       // Cartão branco
       const cx = PAD, cy = PAD, cw = W - PAD * 2, ch = canvas.height - PAD * 2;
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = C.surface;
       rrect(ctx, cx, cy, cw, ch, 18);
       ctx.fill();
 
       // Cabeçalho com gradiente (cantos superiores arredondados)
       const grad = ctx.createLinearGradient(cx, cy, cx + cw, cy + HEAD_H);
-      grad.addColorStop(0, '#7b61ff');
-      grad.addColorStop(1, '#a78bfa');
+      grad.addColorStop(0, C.primary);
+      grad.addColorStop(1, C.primaryDark);
       ctx.save();
       rrect(ctx, cx, cy, cw, HEAD_H, [18, 18, 0, 0]);
       ctx.clip();
@@ -317,7 +328,7 @@ function gerarPngEscala(tipo, periodo, dias) {
       ctx.fillStyle = '#ffffff';
       rrect(ctx, cx + 28, cy + 42, 64, 64, 14);
       ctx.fill();
-      ctx.fillStyle = '#7b61ff';
+      ctx.fillStyle = C.primary;
       ctx.font = `800 34px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.fillText('S', cx + 60, cy + 76);
@@ -336,12 +347,12 @@ function gerarPngEscala(tipo, periodo, dias) {
       const xData = cx + 28, xDia = cx + 210, xT1 = cx + 480, xT2 = cx + 770;
       const yThead = cy + HEAD_H + THEAD_H / 2;
       ctx.font = `700 20px ${FONT}`;
-      ctx.fillStyle = '#6b7280';
+      ctx.fillStyle = C.textSoft;
       ctx.fillText('DATA', xData, yThead);
       ctx.fillText('DIA', xDia, yThead);
-      ctx.fillStyle = '#3b82f6';
+      ctx.fillStyle = C.blue;
       ctx.fillText('T1 · 7H–19H', xT1, yThead);
-      ctx.fillStyle = '#8b5cf6';
+      ctx.fillStyle = C.purple;
       ctx.fillText('T2 · 19H–7H', xT2, yThead);
 
       const hojeIso = fmtDateISO(new Date());
@@ -353,49 +364,49 @@ function gerarPngEscala(tipo, periodo, dias) {
 
         // Fundo da linha: hoje em laranja; dias já passados em âmbar claro; fim de semana em cinza claro
         if (e.data === hojeIso) {
-          ctx.fillStyle = '#ffae00';
+          ctx.fillStyle = C.hoje;
           ctx.fillRect(cx + 20, y0, cw - 40, ROW_H);
         } else if (e.data < hojeIso) {
-          ctx.fillStyle = '#fdf3e0';
+          ctx.fillStyle = C.amberSoft;
           ctx.fillRect(cx + 20, y0, cw - 40, ROW_H);
         } else if (fimDeSemana) {
-          ctx.fillStyle = '#e8e9ee';
+          ctx.fillStyle = C.graySoft;
           ctx.fillRect(cx + 20, y0, cw - 40, ROW_H);
         }
         // Separador
-        ctx.fillStyle = '#e4e6eb';
+        ctx.fillStyle = C.border;
         ctx.fillRect(cx + 28, y0 + ROW_H - 1, cw - 56, 1);
 
         const yMid = y0 + ROW_H / 2;
         ctx.font = `600 26px ${FONT}`;
-        ctx.fillStyle = '#1e1e1e';
+        ctx.fillStyle = C.text;
         ctx.fillText(e.data.slice(8) + '/' + e.data.slice(5, 7), xData, yMid);
 
-        ctx.fillStyle = fimDeSemana ? '#6b7280' : '#374151';
+        ctx.fillStyle = fimDeSemana ? C.textSoft : C.text;
         ctx.font = `${fimDeSemana ? '600' : '500'} 26px ${FONT}`;
         const nomeDia = DIAS_SEMANA[dow];
         ctx.fillText(nomeDia.charAt(0).toUpperCase() + nomeDia.slice(1), xDia, yMid);
 
-        desenharCelula(ctx, e.nome_t1, xT1, yMid, '#eaf2fe', '#3b82f6', FONT, 280);
-        desenharCelula(ctx, e.nome_t2, xT2, yMid, '#f1ecfe', '#8b5cf6', FONT, 280);
+        desenharCelula(ctx, e.nome_t1, xT1, yMid, C.blueSoft, C.blue, FONT, 280);
+        desenharCelula(ctx, e.nome_t2, xT2, yMid, C.purpleSoft, C.purple, FONT, 280);
       });
 
       // Totais por profissional
       if (nomesTot.length) {
         let y = cy + HEAD_H + THEAD_H + dias.length * ROW_H + 42;
         ctx.font = `700 20px ${FONT}`;
-        ctx.fillStyle = '#6b7280';
+        ctx.fillStyle = C.textSoft;
         ctx.fillText('TOTAIS POR PROFISSIONAL', cx + 28, y);
         y += 40;
         for (const nome of nomesTot) {
           const t = totais.get(nome);
           ctx.font = `700 25px ${FONT}`;
-          ctx.fillStyle = '#1e1e1e';
+        ctx.fillStyle = C.text;
           const nomeTrunc = textoTruncado(ctx, nome, 500);
           ctx.fillText(nomeTrunc, cx + 28, y);
           const larguraNome = ctx.measureText(nomeTrunc).width;
           ctx.font = `500 25px ${FONT}`;
-          ctx.fillStyle = '#6b7280';
+        ctx.fillStyle = C.textSoft;
           ctx.fillText(`T1: ${t.t1}  ·  T2: ${t.t2}  ·  Total: ${t.t1 + t.t2}`, cx + 40 + larguraNome, y);
           y += 46;
         }
@@ -404,7 +415,7 @@ function gerarPngEscala(tipo, periodo, dias) {
       // Rodapé
       const temPassados = dias.some((e) => e.data < hojeIso);
       ctx.font = `500 20px ${FONT}`;
-      ctx.fillStyle = '#9ca3af';
+      ctx.fillStyle = C.textSoft;
       ctx.textAlign = 'center';
       ctx.fillText(`Gerado em ${new Date().toLocaleString('pt-BR')}  •  Projeto S.C${temPassados ? '  •  Fundo âmbar = dias já passados' : ''}`, cx + cw / 2, canvas.height - PAD / 2 - 10);
 
@@ -421,7 +432,7 @@ function gerarPngEscala(tipo, periodo, dias) {
 function desenharCelula(ctx, nome, x, yMid, fundo, corTexto, FONT, larguraMax) {
   if (!nome) {
     ctx.font = `500 26px ${FONT}`;
-    ctx.fillStyle = '#9ca3af';
+    ctx.fillStyle = (getComputedStyle(document.documentElement).getPropertyValue('--text-soft') || '#9ca3af').trim();
     ctx.textAlign = 'left';
     ctx.fillText('—', x, yMid);
     return;
