@@ -246,6 +246,12 @@ function desenharGrafico(dados) {
   const cssVars = getComputedStyle(document.documentElement);
   const corTexto = (cssVars.getPropertyValue('--text-soft') || '#6b7280').trim();
   const corGrade = (cssVars.getPropertyValue('--border') || '#e4e6eb').trim();
+  const corFonte = getComputedStyle(document.body).fontFamily;
+  // Paleta de charts do preset (chart-1..5), como na biblioteca
+  const corChart1 = (cssVars.getPropertyValue('--chart-1') || '#0cac78').trim();
+  const corChart2 = (cssVars.getPropertyValue('--chart-2') || '#059669').trim();
+  const corPopover = (cssVars.getPropertyValue('--popover') || '#ffffff').trim();
+  const corPopoverTexto = (cssVars.getPropertyValue('--popover-foreground') || '#1e1e1e').trim();
 
   const metricaValor = document.getElementById('grafico-metrica').value === 'valor';
   graficoChart = new Chart(canvas, {
@@ -255,9 +261,9 @@ function desenharGrafico(dados) {
       datasets: [{
         label: metricaValor ? 'Valor devido (R$)' : 'Nº de turnos',
         data: dados.valores,
-        backgroundColor: (cssVars.getPropertyValue('--primary-alpha') || 'rgba(123, 97, 255, 0.65)').trim(),
-        borderColor: (cssVars.getPropertyValue('--primary') || '#7b61ff').trim(),
-        borderWidth: 1,
+        backgroundColor: corChart1,
+        hoverBackgroundColor: corChart2,
+        borderWidth: 0,
         borderRadius: 4,
         maxBarThickness: 48,
       }],
@@ -268,6 +274,14 @@ function desenharGrafico(dados) {
       plugins: {
         legend: { display: false },
         tooltip: {
+          backgroundColor: corPopover,
+          titleColor: corPopoverTexto,
+          bodyColor: corPopoverTexto,
+          borderColor: corGrade,
+          borderWidth: 1,
+          cornerRadius: 8,
+          padding: 10,
+          displayColors: false,
           callbacks: {
             label: (ctx) => metricaValor
               ? fmtMoeda(ctx.parsed.y)
@@ -277,13 +291,14 @@ function desenharGrafico(dados) {
       },
       scales: {
         x: {
-          ticks: { color: corTexto },
-          grid: { color: corGrade },
+          ticks: { color: corTexto, font: { family: corFonte } },
+          grid: { display: false },
         },
         y: {
           beginAtZero: true,
           ticks: {
             color: corTexto,
+            font: { family: corFonte },
             callback: (v) => metricaValor ? fmtMoeda(v) : v,
           },
           grid: { color: corGrade },
