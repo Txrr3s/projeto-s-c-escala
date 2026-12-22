@@ -92,6 +92,7 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   // hooks de carregamento por aba
   if (nome === 'escala') { carregarEscala(); atualizarAvisoPendencias(); }
   if (nome === 'cadastro') carregarCadastro();
+  if (nome === 'remedios') carregarRemedios();
   if (nome === 'financas') { carregarFinancas(); atualizarAvisoPendencias(); }
   if (nome === 'exportacao') prepararExportacao();
 });

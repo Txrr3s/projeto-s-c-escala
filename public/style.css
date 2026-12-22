@@ -350,7 +350,7 @@ table.escala td.fim-de-semana { background: var(--gray-soft); }
 
 /* Linha de hoje: amarelo só nas colunas estruturais (dia/data/semana); as células de
    turno mantêm a cor de identidade (T1 azul, T2 roxo, vazia creme) via :not */
-table.escala tr.row-hoje td:not(.cel-t1):not(.cel-t2):not(.cel-vazia) { background: var(--hoje); }
+table.escala tr.row-hoje td:not(.cel-t1):not(.cel-t2):not(.cel-vazia):not(.cel-rem) { background: var(--hoje); }
 
 table.escala td.celula-semana {
   vertical-align: top;
@@ -564,6 +564,12 @@ select.celula-escala { display: none; }
 .badge-pendente { background: var(--amber-soft); color: var(--amber); }
 .badge-turno1 { background: var(--blue-soft); color: var(--blue); }
 .badge-turno2 { background: var(--purple-soft); color: var(--purple); }
+
+/* Chip de horário de remédio na grade semanal (aba Remédios) */
+.badge-remedio { background: var(--primary-soft); color: var(--primary); }
+
+/* Label de checkbox em linha (ex.: "Todos os dias") */
+label.field.field-check { flex-direction: row; align-items: center; gap: 8px; padding-bottom: 8px; }
 
 /* Indicador de posição do período (atual / à frente / atrás) */
 .badge-periodo.atual { background: var(--green-soft); color: var(--green); }
@@ -800,7 +806,7 @@ html[data-theme="escuro"] .vista-btn:hover:not(.active) { background: var(--surf
 /* Linha de "hoje" continua laranja vibrante nas colunas estruturais; texto escuro por cima
    para legibilidade. As células cel-* mantêm a cor de identidade (regra :not acima), então o
    .cel-btn nelas usa a cor de texto normal do tema — não forçar #1e1e1e aqui. */
-html[data-theme="escuro"] table.escala tr.row-hoje td:not(.cel-t1):not(.cel-t2):not(.cel-vazia) { color: #1e1e1e; }
+html[data-theme="escuro"] table.escala tr.row-hoje td:not(.cel-t1):not(.cel-t2):not(.cel-vazia):not(.cel-rem) { color: #1e1e1e; }
 
 /* ===== Botão de tema (sol/lua) ===== */
 .topbar-acoes { display: flex; align-items: center; gap: 8px; justify-content: flex-end; margin-left: auto; }

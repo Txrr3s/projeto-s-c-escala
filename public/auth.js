@@ -224,6 +224,7 @@ window.Auth = (() => {
     solicitacoes: 'os pedidos de folga do grupo',
     pagamentos: 'os pagamentos',
     contas: 'as contas',
+    remedios: 'os remédios',
     sistema: 'os dados',
   };
 
@@ -273,6 +274,7 @@ window.Auth = (() => {
     switch (painel.id) {
       case 'panel-escala': carregarEscala(); atualizarAvisoPendencias(); break;
       case 'panel-cadastro': carregarCadastro(); break;
+      case 'panel-remedios': carregarRemedios(); break;
       case 'panel-financas': carregarFinancas(); atualizarAvisoPendencias(); break;
       case 'panel-exportacao': prepararExportacao(); break;
     }

@@ -93,6 +93,34 @@ CREATE INDEX IF NOT EXISTS idx_escala_data ON escala(data);
 CREATE INDEX IF NOT EXISTS idx_pag_semana ON pagamentos(semana_ref);
 CREATE INDEX IF NOT EXISTS idx_aud_ts ON auditoria(ts);
 CREATE INDEX IF NOT EXISTS idx_folgas_prof ON folgas(prof_id);
+
+-- Módulo Remédios: catálogo de remédios + rotinas de horários (modular:
+-- o usuário cria quantas rotinas quiser, ex.: "Dias úteis" e "Fim de semana").
+CREATE TABLE IF NOT EXISTS remedios (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  dose      TEXT NOT NULL DEFAULT '',
+  obs       TEXT NOT NULL DEFAULT '',
+  criado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rotinas_remedio (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  criado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS remedio_itens (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  rotina_id  INTEGER NOT NULL REFERENCES rotinas_remedio(id) ON DELETE CASCADE,
+  dia_semana INTEGER NOT NULL,             -- 0=domingo ... 6=sábado
+  hora       TEXT NOT NULL,                 -- HH:MM
+  remedio_id INTEGER NOT NULL REFERENCES remedios(id) ON DELETE CASCADE,
+  criado_em  TEXT NOT NULL,
+  UNIQUE(rotina_id, dia_semana, hora, remedio_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_remedio_itens_rotina ON remedio_itens(rotina_id);
 `;
 
 async function init() {

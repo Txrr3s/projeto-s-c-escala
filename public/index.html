@@ -24,6 +24,7 @@
     <nav class="tabs" id="tabs">
       <button class="tab-btn active" data-tab="escala">Escala</button>
       <button class="tab-btn" data-tab="cadastro">Cadastro</button>
+      <button class="tab-btn" data-tab="remedios">Remédios</button>
       <button class="tab-btn" data-tab="financas">Finanças</button>
       <button class="tab-btn" data-tab="exportacao">Exportação</button>
     </nav>
@@ -126,6 +127,96 @@
             </thead>
             <tbody id="prof-tbody"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ ABA REMÉDIOS ============ -->
+    <section class="tab-panel" id="panel-remedios">
+      <h2 class="section-title">Remédios</h2>
+
+      <div class="card">
+        <h3 id="form-remedio-titulo">Adicionar remédio</h3>
+        <form id="form-remedio">
+          <input type="hidden" id="remedio-id" />
+          <div class="form-row">
+            <label class="field" style="flex: 2; min-width: 200px;">Nome
+              <input type="text" id="remedio-nome" required maxlength="120" placeholder="Nome do remédio" />
+            </label>
+            <label class="field">Dose
+              <input type="text" id="remedio-dose" maxlength="80" placeholder="ex.: 1 comprimido" />
+            </label>
+            <label class="field" style="flex: 2; min-width: 180px;">Observações
+              <input type="text" id="remedio-obs" maxlength="200" placeholder="ex.: tomar com água" />
+            </label>
+            <button type="submit" class="btn btn-primary" id="btn-salvar-remedio">Salvar</button>
+            <button type="button" class="btn" id="btn-cancelar-edicao-remedio" style="display:none;">Cancelar</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="flex-between">
+          <h3>Remédios cadastrados</h3>
+          <input type="search" id="busca-remedio" placeholder="Buscar..." />
+        </div>
+        <div class="table-wrap mt-12">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Nome</th>
+                <th>Dose</th>
+                <th>Observações</th>
+                <th>Usos nas rotinas</th>
+                <th style="text-align:right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="remedio-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="flex-between">
+          <h3>Rotinas de horários</h3>
+          <div class="form-row">
+            <label class="field">Rotina
+              <select id="remedio-rotina-select"></select>
+            </label>
+            <button class="btn" id="btn-nova-rotina" title="Cria uma nova rotina (ex.: Dias úteis, Fim de semana)"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-plus-circle"></use></svg> Nova rotina</button>
+            <button class="btn" id="btn-renomear-rotina" title="Renomear a rotina selecionada"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-pencil"></use></svg> Renomear</button>
+            <button class="btn btn-perigo" id="btn-excluir-rotina" title="Excluir a rotina selecionada e todos os seus horários"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg> Excluir</button>
+            <button class="btn btn-primary" id="btn-exportar-remedios" title="Exporta os horários de remédios (TXT, PDF ou imagem)"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar</button>
+          </div>
+        </div>
+        <p class="muted mt-12" id="remedios-rotina-nota">Cada rotina é uma grade semanal independente — crie quantas quiser (ex.: "Dias úteis" e "Fim de semana"). Vários remédios podem compartilhar o mesmo horário.</p>
+
+        <div class="table-wrap mt-12">
+          <table class="data escala" id="tabela-remedios-grade">
+            <thead>
+              <tr>
+                <th style="width: 170px;">Dia</th>
+                <th>Horários</th>
+              </tr>
+            </thead>
+            <tbody id="remedio-grade-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="form-row mt-12">
+          <label class="field" id="campo-rem-item-dia">Dia
+            <select id="rem-item-dia"></select>
+          </label>
+          <label class="field">Hora
+            <input type="time" id="rem-item-hora" step="60" />
+          </label>
+          <label class="field">Remédio
+            <select id="rem-item-remedio"></select>
+          </label>
+          <label class="field field-check" title="Adiciona o mesmo horário em todos os dias da semana">
+            <input type="checkbox" id="rem-item-todos" /> Todos os dias
+          </label>
+          <button class="btn btn-primary" id="btn-add-item"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-plus-circle"></use></svg> Adicionar horário</button>
         </div>
       </div>
     </section>
@@ -251,7 +342,7 @@
       <div class="card card-perigo">
         <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-warning"></use></svg> Zona de perigo — manutenção do banco de dados</h3>
         <p class="muted" style="margin-bottom: 12px;">
-          Apaga <strong>todos os dados</strong> do aplicativo: profissionais, escala, pagamentos e histórico de auditoria.
+          Apaga <strong>todos os dados</strong> do aplicativo: profissionais, escala, pagamentos, remédios e histórico de auditoria.
           A ação não pode ser desfeita. Um pop-up de confirmação exige espera de 3 segundos antes de liberar o botão.
         </p>
         <button class="btn btn-perigo" id="btn-limpar-banco"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg> Limpar banco de dados</button>
@@ -278,7 +369,7 @@
         <button class="btn btn-sm" id="modal-limpar-fechar" title="Cancelar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
       </div>
       <div class="modal-body">
-        <p><strong>Tem certeza absoluta?</strong> Isso apaga <strong>tudo</strong>: profissionais, escala, pagamentos e auditoria.</p>
+        <p><strong>Tem certeza absoluta?</strong> Isso apaga <strong>tudo</strong>: profissionais, escala, pagamentos, remédios e auditoria.</p>
         <p class="muted mt-12">Esta ação é irreversível. O botão de confirmação será liberado após 3 segundos.</p>
         <div class="modal-acoes mt-20">
           <button class="btn" id="modal-limpar-cancelar">Cancelar</button>
@@ -321,6 +412,36 @@
         <div class="modal-acoes mt-20">
           <button class="btn" id="modal-exportar-escala-cancelar">Cancelar</button>
           <button class="btn btn-primary" id="modal-exportar-escala-ok"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: exportar remédios (escolher rotina e formato) -->
+  <div class="modal-overlay" id="modal-exportar-remedios" hidden>
+    <div class="modal modal-exportar" role="dialog" aria-modal="true" aria-labelledby="modal-exportar-remedios-titulo">
+      <div class="modal-header">
+        <h3 id="modal-exportar-remedios-titulo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar remédios</h3>
+        <button class="btn btn-sm" id="modal-exportar-remedios-fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" style="margin-bottom: 14px;">Escolha a rotina (ou todas) e o formato do relatório.</p>
+        <div class="form-row" style="align-items: flex-end;">
+          <label class="field">Rotina
+            <select id="exp-remedios-rotina"></select>
+          </label>
+          <label class="field">Formato
+            <select id="exp-remedios-formato">
+              <option value="txt" data-icon="file-text">TXT</option>
+              <option value="pdf" data-icon="file-pdf">PDF</option>
+              <option value="png" data-icon="image">Imagem (WhatsApp)</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted mt-12" id="exp-remedios-aviso"></p>
+        <div class="modal-acoes mt-20">
+          <button class="btn" id="modal-exportar-remedios-cancelar">Cancelar</button>
+          <button class="btn btn-primary" id="modal-exportar-remedios-ok"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar</button>
         </div>
       </div>
     </div>
@@ -458,6 +579,7 @@
         <ul class="boas-vindas-lista">
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar"></use></svg> Escala</strong> — clique numa célula para escalar o profissional do turno (T1 7h–19h, T2 19h–7h). Salvamento automático; dias passados ficam bloqueados para preservar o histórico.</li>
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-identification-card"></use></svg> Cadastro</strong> — profissionais, salários e chave PIX. O botão <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> marca dias de folga (a opção sai das células do dia).</li>
+          <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-pill"></use></svg> Remédios</strong> — catálogo de remédios e rotinas de horários (grade semanal por rotina; exportação TXT/PDF/imagem).</li>
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-coins"></use></svg> Finanças</strong> — fechamento semanal: turnos × salário do turno, pagamentos e pendências.</li>
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportação</strong> — relatórios em TXT, PDF ou imagem para WhatsApp.</li>
           <li><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-arrows-clockwise"></use></svg> <strong>Ao vivo</strong> — tudo que alguém altera aparece na hora nos outros computadores conectados.</li>
@@ -478,6 +600,7 @@
   <script src="/app.js"></script>
   <script src="/importar.js"></script>
   <script src="/cadastro.js"></script>
+  <script src="/remedios.js"></script>
   <script src="/financas.js"></script>
   <script src="/exportacao.js"></script>
 </body>

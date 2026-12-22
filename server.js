@@ -487,6 +487,174 @@ app.delete('/api/folgas/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Módulo Remédios: catálogo + rotinas de horários ----------
+// Rotinas são modulares: o usuário cria quantas quiser (ex.: "Dias úteis" e
+// "Fim de semana"); cada rotina tem itens {dia_semana, hora, remedio_id}.
+// Vários remédios podem compartilhar o mesmo horário (vários itens com a mesma
+// hora) — a unicidade é (rotina, dia, hora, remédio), então duplicata é bloqueada.
+
+function horaValida(h) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(h || '')); }
+function diaSemanaValido(d) { return Number.isInteger(Number(d)) && Number(d) >= 0 && Number(d) <= 6; }
+
+/** GET /api/remedios → catálogo de remédios (com nº de usos nas rotinas). */
+app.get('/api/remedios', (req, res) => {
+  const rows = db.all(`
+    SELECT r.*, (SELECT COUNT(*) FROM remedio_itens i WHERE i.remedio_id = r.id) AS usos
+    FROM remedios r ORDER BY r.nome COLLATE NOCASE`);
+  res.json(rows);
+});
+
+app.post('/api/remedios', (req, res) => {
+  const { nome, dose, obs } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Nome é obrigatório.' });
+  try {
+    db.run('INSERT INTO remedios (nome, dose, obs, criado_em) VALUES (?, ?, ?, ?)',
+      [String(nome).trim(), String(dose || ''), String(obs || ''), db.nowIso()]);
+    const id = db.lastId();
+    db.logAuditoria('remedio', 'criar', `Remédio "${String(nome).trim()}" cadastrado${dose ? ` (dose: ${dose})` : ''}`);
+    emitirDados('remedios', nomeAutor(req));
+    res.json({ id });
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe um remédio com esse nome.' });
+    res.status(500).json({ erro: String(e.message || e) });
+  }
+});
+
+app.put('/api/remedios/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM remedios WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Remédio não encontrado.' });
+  const antes = atual[0];
+  const { nome, dose, obs } = req.body || {};
+  try {
+    db.run('UPDATE remedios SET nome = ?, dose = ?, obs = ? WHERE id = ?', [
+      nome !== undefined ? String(nome).trim() : antes.nome,
+      dose !== undefined ? String(dose) : antes.dose,
+      obs !== undefined ? String(obs) : antes.obs,
+      id,
+    ]);
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe um remédio com esse nome.' });
+    return res.status(500).json({ erro: String(e.message || e) });
+  }
+  const partes = [];
+  if (nome !== undefined && String(nome).trim() !== antes.nome) partes.push(`nome: "${antes.nome}" → "${String(nome).trim()}"`);
+  if (dose !== undefined && String(dose) !== antes.dose) partes.push(`dose: "${antes.dose}" → "${dose}"`);
+  if (obs !== undefined && String(obs) !== antes.obs) partes.push('observações alteradas');
+  db.logAuditoria('remedio', 'editar', `Remédio #${id}: ${partes.join('; ') || 'sem mudanças visíveis'}`);
+  emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+app.delete('/api/remedios/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM remedios WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Remédio não encontrado.' });
+  db.run('DELETE FROM remedio_itens WHERE remedio_id = ?', [id]); // FK até aqui, mas explícito não custa
+  db.run('DELETE FROM remedios WHERE id = ?', [id]);
+  db.logAuditoria('remedio', 'excluir', `Remédio "${atual[0].nome}" excluído (id ${id}) e removido das rotinas`);
+  emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** GET /api/remedios/rotinas → { rotinas: [...], itens: [...] } (itens já com nome/dose do remédio). */
+app.get('/api/remedios/rotinas', (req, res) => {
+  const rotinas = db.all('SELECT * FROM rotinas_remedio ORDER BY nome COLLATE NOCASE');
+  const itens = db.all(`
+    SELECT i.id, i.rotina_id, i.dia_semana, i.hora, i.remedio_id,
+           r.nome AS remedio_nome, r.dose AS remedio_dose
+    FROM remedio_itens i JOIN remedios r ON r.id = i.remedio_id
+    ORDER BY i.dia_semana, i.hora, r.nome COLLATE NOCASE`);
+  res.json({ rotinas, itens });
+});
+
+app.post('/api/remedios/rotinas', (req, res) => {
+  const { nome } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Nome da rotina é obrigatório.' });
+  try {
+    db.run('INSERT INTO rotinas_remedio (nome, criado_em) VALUES (?, ?)', [String(nome).trim(), db.nowIso()]);
+    const id = db.lastId();
+    db.logAuditoria('rotina', 'criar', `Rotina de remédios "${String(nome).trim()}" criada`);
+    emitirDados('remedios', nomeAutor(req));
+    res.json({ id });
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe uma rotina com esse nome.' });
+    res.status(500).json({ erro: String(e.message || e) });
+  }
+});
+
+app.put('/api/remedios/rotinas/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM rotinas_remedio WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Rotina não encontrada.' });
+  const { nome } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Nome da rotina é obrigatório.' });
+  try {
+    db.run('UPDATE rotinas_remedio SET nome = ? WHERE id = ?', [String(nome).trim(), id]);
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe uma rotina com esse nome.' });
+    return res.status(500).json({ erro: String(e.message || e) });
+  }
+  db.logAuditoria('rotina', 'editar', `Rotina "${atual[0].nome}" renomeada para "${String(nome).trim()}"`);
+  emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+app.delete('/api/remedios/rotinas/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM rotinas_remedio WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Rotina não encontrada.' });
+  db.run('DELETE FROM remedio_itens WHERE rotina_id = ?', [id]);
+  db.run('DELETE FROM rotinas_remedio WHERE id = ?', [id]);
+  db.logAuditoria('rotina', 'excluir', `Rotina de remédios "${atual[0].nome}" excluída (id ${id})`);
+  emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** POST /api/remedios/rotinas/:id/itens → { hora, remedio_id, dia_semana | todos_dias }. */
+app.post('/api/remedios/rotinas/:id/itens', (req, res) => {
+  const rotinaId = Number(req.params.id);
+  const { hora, remedio_id, dia_semana, todos_dias } = req.body || {};
+  if (!horaValida(hora)) return res.status(400).json({ erro: 'Hora inválida — use o formato HH:MM.' });
+  if (!diaSemanaValido(dia_semana) && !todos_dias) return res.status(400).json({ erro: 'Dia da semana inválido (0=domingo … 6=sábado).' });
+  const rotina = db.all('SELECT * FROM rotinas_remedio WHERE id = ?', [rotinaId]);
+  if (!rotina.length) return res.status(404).json({ erro: 'Rotina não encontrada.' });
+  const remedio = db.all('SELECT * FROM remedios WHERE id = ?', [Number(remedio_id)]);
+  if (!remedio.length) return res.status(404).json({ erro: 'Remédio não encontrado.' });
+
+  const dias = todos_dias ? [0, 1, 2, 3, 4, 5, 6] : [Number(dia_semana)];
+  const existentes = new Set(db.all(
+    'SELECT dia_semana FROM remedio_itens WHERE rotina_id = ? AND hora = ? AND remedio_id = ?',
+    [rotinaId, hora, Number(remedio_id)]
+  ).map(r => r.dia_semana));
+
+  let adicionados = 0;
+  for (const d of dias) {
+    if (existentes.has(d)) continue;
+    db.run('INSERT INTO remedio_itens (rotina_id, dia_semana, hora, remedio_id, criado_em) VALUES (?, ?, ?, ?, ?)',
+      [rotinaId, d, hora, Number(remedio_id), db.nowIso()]);
+    adicionados++;
+  }
+  db.logAuditoria('remedio', 'criar', `Horário ${hora} adicionado à rotina "${rotina[0].nome}": ${remedio[0].nome}${todos_dias ? ' (todos os dias)' : ` (dia ${dia_semana})`}`);
+  if (adicionados) emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true, adicionados, ignorados: dias.length - adicionados });
+});
+
+app.delete('/api/remedios/itens/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all(`
+    SELECT i.*, r.nome AS rotina_nome, m.nome AS remedio_nome, i.hora
+    FROM remedio_itens i
+    JOIN rotinas_remedio r ON r.id = i.rotina_id
+    JOIN remedios m ON m.id = i.remedio_id
+    WHERE i.id = ?`, [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Horário não encontrado.' });
+  db.run('DELETE FROM remedio_itens WHERE id = ?', [id]);
+  db.logAuditoria('remedio', 'excluir', `Horário ${atual[0].hora} (${atual[0].remedio_nome}) removido da rotina "${atual[0].rotina_nome}"`);
+  emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true });
+});
+
 // ---------- Importador do grupo: modelo padrão + interpretação das respostas ----------
 // As profissionais respondem no grupo seguindo o modelo; o texto é colado no site,
 // interpretado aqui e aplicado: "vou pegar" vira pedido de folga (fila de aprovação),
@@ -1041,8 +1209,11 @@ app.post('/api/admin/limpar', (req, res) => {
   db.run('DELETE FROM escala');
   db.run('DELETE FROM folgas');
   db.run('DELETE FROM profissionais');
+  db.run('DELETE FROM remedio_itens');
+  db.run('DELETE FROM rotinas_remedio');
+  db.run('DELETE FROM remedios');
   db.run('DELETE FROM auditoria');
-  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas')`);
+  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas', 'remedios', 'rotinas_remedio', 'remedio_itens')`);
   db.save();
   db.logAuditoria('sistema', 'limpar', 'Banco de dados limpo a pedido do usuário (todas as tabelas zeradas)');
   emitirDados('sistema', nomeAutor(req));
@@ -1398,6 +1569,108 @@ app.get('/api/exportar/escala', (req, res) => {
     const txt = linhas.join('\r\n');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="escala.txt"');
+    res.send(txt);
+  }
+});
+
+/**
+ * GET /api/exportar/remedios?formato=txt|pdf&rotina_id= (opcional)
+ * Relatório dos horários de remédios. PNG é gerado no navegador (canvas),
+ * igual à exportação da escala.
+ */
+app.get('/api/exportar/remedios', (req, res) => {
+  const { formato, rotina_id } = req.query;
+  if (!['txt', 'pdf'].includes(formato)) return res.status(400).json({ erro: 'Formato deve ser txt ou pdf.' });
+
+  const rotinas = rotina_id
+    ? db.all('SELECT * FROM rotinas_remedio WHERE id = ?', [Number(rotina_id)])
+    : db.all('SELECT * FROM rotinas_remedio ORDER BY nome COLLATE NOCASE');
+  if (rotina_id && !rotinas.length) return res.status(404).json({ erro: 'Rotina não encontrada.' });
+
+  const ids = rotinas.map(r => r.id);
+  const itens = ids.length
+    ? db.all(`
+        SELECT i.rotina_id, i.dia_semana, i.hora, i.remedio_id, r.nome AS rotina_nome, m.nome AS remedio_nome, m.dose
+        FROM remedio_itens i
+        JOIN rotinas_remedio r ON r.id = i.rotina_id
+        JOIN remedios m ON m.id = i.remedio_id
+        WHERE i.rotina_id IN (${ids.map(() => '?').join(',')})
+        ORDER BY r.nome COLLATE NOCASE, ((i.dia_semana + 1) % 7), i.hora, m.nome COLLATE NOCASE`, ids)
+    : [];
+  const catalogo = db.all('SELECT * FROM remedios ORDER BY nome COLLATE NOCASE');
+
+  const DIAS_ORDEM = [1, 2, 3, 4, 5, 6, 0]; // segunda primeiro, domingo por último
+  const DIA_NOME = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  const geradoEm = new Date().toLocaleString('pt-BR');
+  const tituloRotina = rotina_id ? (rotinas[0] ? rotinas[0].nome : '') : 'TODAS AS ROTINAS';
+
+  if (formato === 'pdf') {
+    const { jsPDF } = require('jspdf');
+    const autoTable = require('jspdf-autotable').default;
+    const doc = new jsPDF();
+    let y = 14;
+    doc.setFontSize(16);
+    doc.text('Remédios', 14, y);
+    y += 8;
+    doc.setFontSize(10);
+    doc.text(`Rotina: ${tituloRotina}   |   Gerado em: ${geradoEm}`, 14, y);
+    y += 7;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Dia', 'Hora', 'Remédio', 'Dose', 'Rotina']],
+      body: itens.map(i => [DIA_NOME[i.dia_semana], i.hora, i.remedio_nome, i.dose || '—', i.rotina_nome]),
+      styles: { fontSize: 9 },
+      didParseCell: (hook) => {
+        if (hook.section === 'body' && itens[hook.row.index] && (itens[hook.row.index].dia_semana === 0 || itens[hook.row.index].dia_semana === 6)) {
+          hook.cell.styles.fillColor = [232, 233, 238]; // fim de semana em cinza claro
+        }
+      },
+    });
+
+    if (catalogo.length) {
+      y = doc.lastAutoTable.finalY + 8;
+      autoTable(doc, {
+        startY: y,
+        head: [['Remédio', 'Dose', 'Observações']],
+        body: catalogo.map(m => [m.nome, m.dose || '—', m.obs || '—']),
+        styles: { fontSize: 9 },
+      });
+    }
+
+    const buf = doc.output('arraybuffer');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="remedios.pdf"');
+    res.send(Buffer.from(buf));
+  } else {
+    const linhas = [];
+    linhas.push('='.repeat(70));
+    linhas.push(`REMÉDIOS — ${tituloRotina}`);
+    linhas.push(`Gerado em: ${geradoEm}`);
+    linhas.push('='.repeat(70));
+    linhas.push('');
+    linhas.push('HORÁRIOS');
+    linhas.push('-'.repeat(70));
+    if (!itens.length) linhas.push('(nenhum horário cadastrado)');
+    let rotinaAtual = null;
+    for (const i of itens) {
+      if (!rotina_id && i.rotina_nome !== rotinaAtual) {
+        rotinaAtual = i.rotina_nome;
+        linhas.push('');
+        linhas.push(`ROTINA: ${rotinaAtual.toUpperCase()}`);
+      }
+      linhas.push(`${DIA_NOME[i.dia_semana].padEnd(14)} ${i.hora} — ${i.remedio_nome}${i.dose ? ` (${i.dose})` : ''}`);
+    }
+    linhas.push('');
+    linhas.push('REMÉDIOS CADASTRADOS');
+    linhas.push('-'.repeat(70));
+    if (!catalogo.length) linhas.push('(nenhum remédio cadastrado)');
+    for (const m of catalogo) {
+      linhas.push(`${m.nome}${m.dose ? ` — dose: ${m.dose}` : ''}${m.obs ? ` — ${m.obs}` : ''}`);
+    }
+    const txt = linhas.join('\r\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="remedios.txt"');
     res.send(txt);
   }
 });
