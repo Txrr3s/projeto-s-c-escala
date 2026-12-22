@@ -187,7 +187,7 @@ async function renderizarHistoricoPagamentos() {
         <td>${fmtBR(g.semana_ref)}</td>
         <td>${fmtMoeda(g.valor)}</td>
         <td style="text-align:right;">
-          <button class="btn btn-sm btn-perigo" data-acao="estornar" data-id="${g.id}" title="Estornar">↩️</button>
+          <button class="btn btn-sm btn-perigo" data-acao="estornar" data-id="${g.id}" title="Estornar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-arrow-u-up-left"></use></svg></button>
         </td>
       </tr>`).join('');
   } catch (e) {

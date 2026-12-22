@@ -14,12 +14,12 @@ window.Importar = (() => {
 
   // Rótulos do efeito de cada data no preview (chave = valor vindo do servidor)
   const ROT_EFEITO = {
-    'novo-pedido': '🆕 pedido de folga (vai para a fila de aprovação)',
-    'já-pendente': '⏭️ já há pedido pendente — pulado',
-    'já-cadastrada': '⏭️ folga já cadastrada — pulado',
+    'novo-pedido': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-plus-circle"></use></svg> pedido de folga (vai para a fila de aprovação)',
+    'já-pendente': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-skip-forward"></use></svg> já há pedido pendente — pulado',
+    'já-cadastrada': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-skip-forward"></use></svg> folga já cadastrada — pulado',
     'nova-disponibilidade': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-circle"></use></svg> disponibilidade registrada',
-    'cancela-pendente': '↩️ cancela o pedido de folga pendente',
-    'cancela-folga-ativa': '↩️ cancela a folga ativa',
+    'cancela-pendente': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-arrow-u-up-left"></use></svg> cancela o pedido de folga pendente',
+    'cancela-folga-ativa': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-arrow-u-up-left"></use></svg> cancela a folga ativa',
   };
 
   // ---------- Gerar modelo (semana/mês, com nomes do cadastro) ----------
