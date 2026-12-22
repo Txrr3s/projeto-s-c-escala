@@ -28,8 +28,8 @@
       <button class="tab-btn" data-tab="exportacao">Exportação</button>
     </nav>
     <div class="topbar-acoes">
-      <button class="btn btn-conta" id="btn-conta" title="Minha conta" hidden>👤 <span id="conta-label"></span><span class="conta-badge" id="conta-badge" hidden></span></button>
-      <button class="btn btn-tema" id="btn-tema" title="Usar tema escuro" aria-label="Alternar entre tema claro e escuro">🌙</button>
+      <button class="btn btn-conta" id="btn-conta" title="Minha conta" hidden><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg> <span id="conta-label"></span><span class="conta-badge" id="conta-badge" hidden></span></button>
+      <button class="btn btn-tema" id="btn-tema" title="Usar tema escuro" aria-label="Alternar entre tema claro e escuro"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-moon"></use></svg></button>
     </div>
   </header>
 
@@ -41,16 +41,16 @@
         <h2 class="section-title" style="margin:0;">Escala <span class="muted" id="escala-periodo-label"></span> <span id="escala-indicador"></span></h2>
         <div class="form-row">
           <div class="vista-toggle" role="group" aria-label="Visualização da escala">
-            <button type="button" class="vista-btn active" data-vista="mes" id="btn-vista-mes" title="Montar a escala do mês inteiro">📅 Mensal</button>
-            <button type="button" class="vista-btn" data-vista="semana" id="btn-vista-semana" title="Visualizar semana a semana">🗓️ Semanal</button>
+            <button type="button" class="vista-btn active" data-vista="mes" id="btn-vista-mes" title="Montar a escala do mês inteiro"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar"></use></svg> Mensal</button>
+            <button type="button" class="vista-btn" data-vista="semana" id="btn-vista-semana" title="Visualizar semana a semana"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar-check"></use></svg> Semanal</button>
           </div>
           <button class="btn" id="btn-periodo-anterior" title="Período anterior">‹ Anterior</button>
           <button class="btn btn-primary" id="btn-periodo-atual" title="Voltar ao mês/semana atual">Período atual</button>
           <button class="btn" id="btn-periodo-proximo" title="Próximo período">Próximo ›</button>
-          <button class="btn" id="btn-balancear" title="Preenche automaticamente apenas as células vazias da semana atual, equilibrando os turnos">⚖️ Balancear semana</button>
-          <button class="btn" id="btn-copiar-semana" title="Copia a escala da semana anterior para esta">📋 Copiar semana anterior</button>
-          <button class="btn" id="btn-importar" title="Importa a disponibilidade/folga que as profissionais mandaram no grupo (modelo padrão)">📥 Importar do grupo</button>
-          <button class="btn btn-primary" id="btn-exportar-escala" title="Exporta a escala de um mês ou semana específica">⬇ Exportar escala</button>
+          <button class="btn" id="btn-balancear" title="Preenche automaticamente apenas as células vazias da semana atual, equilibrando os turnos"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-scales"></use></svg> Balancear semana</button>
+          <button class="btn" id="btn-copiar-semana" title="Copia a escala da semana anterior para esta"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-clipboard"></use></svg> Copiar semana anterior</button>
+          <button class="btn" id="btn-importar" title="Importa a disponibilidade/folga que as profissionais mandaram no grupo (modelo padrão)"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-tray-arrow-down"></use></svg> Importar do grupo</button>
+          <button class="btn btn-primary" id="btn-exportar-escala" title="Exporta a escala de um mês ou semana específica"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar escala</button>
         </div>
       </div>
 
@@ -71,7 +71,7 @@
           <label class="field">Data
             <input type="date" id="consultar-data" />
           </label>
-          <button class="btn btn-primary" id="btn-consultar-dia">🔍 Consultar</button>
+          <button class="btn btn-primary" id="btn-consultar-dia"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-magnifying-glass"></use></svg> Consultar</button>
         </div>
         <div id="resultado-consulta" class="mt-12"></div>
       </div>
@@ -108,7 +108,7 @@
         <div class="flex-between">
           <h3>Profissionais cadastrados</h3>
           <div class="form-row">
-            <button class="btn" id="btn-comparar-prof" style="display:none;" title="Comparar os profissionais selecionados">📊 Comparar selecionados</button>
+            <button class="btn" id="btn-comparar-prof" style="display:none;" title="Comparar os profissionais selecionados"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-chart-bar"></use></svg> Comparar selecionados</button>
             <input type="search" id="busca-prof" placeholder="Buscar..." />
           </div>
         </div>
@@ -230,7 +230,7 @@
               <option value="txt">TXT</option>
             </select>
           </label>
-          <button class="btn btn-primary" id="btn-exportar">⬇ Exportar</button>
+          <button class="btn btn-primary" id="btn-exportar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar</button>
         </div>
         <p class="muted mt-12">
           O relatório inclui: histórico de alterações (auditoria com datas), profissionais cadastrados,
@@ -249,12 +249,12 @@
       </div>
 
       <div class="card card-perigo">
-        <h3>⚠️ Zona de perigo — manutenção do banco de dados</h3>
+        <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-warning"></use></svg> Zona de perigo — manutenção do banco de dados</h3>
         <p class="muted" style="margin-bottom: 12px;">
           Apaga <strong>todos os dados</strong> do aplicativo: profissionais, escala, pagamentos e histórico de auditoria.
           A ação não pode ser desfeita. Um pop-up de confirmação exige espera de 3 segundos antes de liberar o botão.
         </p>
-        <button class="btn btn-perigo" id="btn-limpar-banco">🗑️ Limpar banco de dados</button>
+        <button class="btn btn-perigo" id="btn-limpar-banco"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg> Limpar banco de dados</button>
       </div>
     </section>
   </main>
@@ -264,7 +264,7 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-detalhes-titulo">
       <div class="modal-header">
         <h3 id="modal-detalhes-titulo">Detalhes</h3>
-        <button class="btn btn-sm" id="modal-detalhes-fechar" title="Fechar">✕</button>
+        <button class="btn btn-sm" id="modal-detalhes-fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
       </div>
       <div class="modal-body typeset typeset-docs" id="modal-detalhes-corpo"></div>
     </div>
@@ -274,8 +274,8 @@
   <div class="modal-overlay" id="modal-limpar" hidden>
     <div class="modal modal-perigo" role="alertdialog" aria-modal="true" aria-labelledby="modal-limpar-titulo">
       <div class="modal-header">
-        <h3 id="modal-limpar-titulo" class="titulo-perigo">🗑️ Limpar banco de dados</h3>
-        <button class="btn btn-sm" id="modal-limpar-fechar" title="Cancelar">✕</button>
+        <h3 id="modal-limpar-titulo" class="titulo-perigo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg> Limpar banco de dados</h3>
+        <button class="btn btn-sm" id="modal-limpar-fechar" title="Cancelar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
       </div>
       <div class="modal-body">
         <p><strong>Tem certeza absoluta?</strong> Isso apaga <strong>tudo</strong>: profissionais, escala, pagamentos e auditoria.</p>
@@ -294,8 +294,8 @@
   <div class="modal-overlay" id="modal-exportar-escala" hidden>
     <div class="modal modal-exportar" role="dialog" aria-modal="true" aria-labelledby="modal-exportar-escala-titulo">
       <div class="modal-header">
-        <h3 id="modal-exportar-escala-titulo">⬇ Exportar escala</h3>
-        <button class="btn btn-sm" id="modal-exportar-escala-fechar" title="Fechar">✕</button>
+        <h3 id="modal-exportar-escala-titulo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar escala</h3>
+        <button class="btn btn-sm" id="modal-exportar-escala-fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
       </div>
       <div class="modal-body">
         <p class="muted" style="margin-bottom: 14px;">Escolha o período da escala que deseja exportar.</p>
@@ -320,7 +320,7 @@
         <p class="muted mt-12" id="exp-escala-aviso"></p>
         <div class="modal-acoes mt-20">
           <button class="btn" id="modal-exportar-escala-cancelar">Cancelar</button>
-          <button class="btn btn-primary" id="modal-exportar-escala-ok">⬇ Exportar</button>
+          <button class="btn btn-primary" id="modal-exportar-escala-ok"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar</button>
         </div>
       </div>
     </div>
@@ -330,8 +330,8 @@
   <div class="modal-overlay" id="modal-importar" hidden>
     <div class="modal modal-importar" role="dialog" aria-modal="true" aria-labelledby="modal-importar-titulo">
       <div class="modal-header">
-        <h3 id="modal-importar-titulo">📥 Importar do grupo</h3>
-        <button class="btn btn-sm" id="modal-importar-fechar" title="Fechar">✕</button>
+        <h3 id="modal-importar-titulo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-tray-arrow-down"></use></svg> Importar do grupo</h3>
+        <button class="btn btn-sm" id="modal-importar-fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
       </div>
       <div class="modal-body">
         <details class="importar-ajuda">
@@ -340,16 +340,16 @@
             <li><strong>Uma linha por profissional</strong> — o nome antes dos campos é comparado com o cadastro (nome completo, primeiro nome ou começo; acento e maiúscula não importam).</li>
             <li><strong>Campos aceitos:</strong> <code>folgo:</code>, <code>folga:</code>, <code>pego:</code>, <code>não posso:</code>, <code>disponho:</code>, <code>posso:</code>, <code>trabalho:</code> — os dois-pontos são opcionais.</li>
             <li><strong>Datas:</strong> <code>24</code>, <code>24/12</code>, <code>24/12/2026</code> ou <code>dia 24</code>, separadas por vírgula, espaço ou "e". Sem mês, usa o mês do cabeçalho do modelo (ou o mês atual).</li>
-            <li><strong>"folgo/vou pegar"</strong> → pedido de folga, entra na fila de aprovação (painel 👤). <strong>"disponho"</strong> → disponibilidade registrada (aparece como bolinha ● na tabela da escala; se cancelar uma folga pendente/ativa, ela é cancelada).</li>
+            <li><strong>"folgo/vou pegar"</strong> → pedido de folga, entra na fila de aprovação (painel <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg>). <strong>"disponho"</strong> → disponibilidade registrada (aparece como bolinha ● na tabela da escala; se cancelar uma folga pendente/ativa, ela é cancelada).</li>
             <li>Nome desconhecido ou data inválida viram erro apontado com o número da linha — nada é aplicado sem você confirmar no preview.</li>
           </ul>
         </details>
         <div class="form-row mt-12">
-          <button class="btn" id="importar-modelo-semana" title="Gera o modelo desta semana (com os nomes já preenchidos) para colar no grupo">🗓️ Modelo da semana</button>
-          <button class="btn" id="importar-modelo-mes" title="Gera o modelo deste mês (com os nomes já preenchidos) para colar no grupo">📅 Modelo do mês</button>
-          <button class="btn" id="importar-copiar" title="Copia o texto abaixo para enviar no grupo">📋 Copiar</button>
-          <button class="btn btn-primary" id="importar-interpretar" title="Lê o texto colado e mostra o que será feito, linha a linha">🔍 Interpretar</button>
-          <button class="btn btn-primary" id="importar-aplicar" disabled title="Aplica o que foi interpretado no preview">✅ Aplicar</button>
+          <button class="btn" id="importar-modelo-semana" title="Gera o modelo desta semana (com os nomes já preenchidos) para colar no grupo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar-check"></use></svg> Modelo da semana</button>
+          <button class="btn" id="importar-modelo-mes" title="Gera o modelo deste mês (com os nomes já preenchidos) para colar no grupo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar"></use></svg> Modelo do mês</button>
+          <button class="btn" id="importar-copiar" title="Copia o texto abaixo para enviar no grupo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-clipboard"></use></svg> Copiar</button>
+          <button class="btn btn-primary" id="importar-interpretar" title="Lê o texto colado e mostra o que será feito, linha a linha"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-magnifying-glass"></use></svg> Interpretar</button>
+          <button class="btn btn-primary" id="importar-aplicar" disabled title="Aplica o que foi interpretado no preview"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-check-circle"></use></svg> Aplicar</button>
         </div>
         <label class="field mt-12">Texto colado do grupo
           <textarea id="importar-texto" rows="8" placeholder="Cole aqui o texto do grupo — ou gere um modelo acima, mande no grupo e cole a resposta quando voltar"></textarea>
@@ -408,8 +408,8 @@
   <div class="modal-overlay" id="modal-conta" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-conta-titulo">
       <div class="modal-header">
-        <h3 id="modal-conta-titulo">👤 Minha conta</h3>
-        <button class="btn btn-sm" id="modal-conta-fechar" title="Fechar">✕</button>
+        <h3 id="modal-conta-titulo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg> Minha conta</h3>
+        <button class="btn btn-sm" id="modal-conta-fechar" title="Fechar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button>
       </div>
       <div class="modal-body">
         <p class="muted">Conectado como <strong id="conta-nome"></strong> (<span id="conta-email"></span>)</p>
@@ -441,7 +441,7 @@
         </form>
 
         <div class="modal-acoes mt-20">
-          <button class="btn btn-perigo" id="btn-sair" title="Encerrar sessão neste dispositivo">🚪 Sair da conta</button>
+          <button class="btn btn-perigo" id="btn-sair" title="Encerrar sessão neste dispositivo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-sign-out"></use></svg> Sair da conta</button>
         </div>
       </div>
     </div>
@@ -451,18 +451,18 @@
   <div class="modal-overlay" id="modal-boas-vindas" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="boas-vindas-titulo">
       <div class="modal-header">
-        <h3 id="boas-vindas-titulo">👋 Primeira vez aqui!</h3>
+        <h3 id="boas-vindas-titulo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-hand-waving"></use></svg> Primeira vez aqui!</h3>
       </div>
       <div class="modal-body typeset typeset-docs">
         <p>Que bom ter você no time. Um resumo rápido de como o app funciona:</p>
         <ul class="boas-vindas-lista">
-          <li><strong>📅 Escala</strong> — clique numa célula para escalar o profissional do turno (T1 7h–19h, T2 19h–7h). Salvamento automático; dias passados ficam bloqueados para preservar o histórico.</li>
-          <li><strong>📇 Cadastro</strong> — profissionais, salários e chave PIX. O botão 🚫 marca dias de folga (a opção sai das células do dia).</li>
-          <li><strong>💰 Finanças</strong> — fechamento semanal: turnos × salário do turno, pagamentos e pendências.</li>
-          <li><strong>⬇ Exportação</strong> — relatórios em TXT, PDF ou imagem para WhatsApp.</li>
-          <li>🔄 <strong>Ao vivo</strong> — tudo que alguém altera aparece na hora nos outros computadores conectados.</li>
+          <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-calendar"></use></svg> Escala</strong> — clique numa célula para escalar o profissional do turno (T1 7h–19h, T2 19h–7h). Salvamento automático; dias passados ficam bloqueados para preservar o histórico.</li>
+          <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-identification-card"></use></svg> Cadastro</strong> — profissionais, salários e chave PIX. O botão <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> marca dias de folga (a opção sai das células do dia).</li>
+          <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-coins"></use></svg> Finanças</strong> — fechamento semanal: turnos × salário do turno, pagamentos e pendências.</li>
+          <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportação</strong> — relatórios em TXT, PDF ou imagem para WhatsApp.</li>
+          <li><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-arrows-clockwise"></use></svg> <strong>Ao vivo</strong> — tudo que alguém altera aparece na hora nos outros computadores conectados.</li>
         </ul>
-        <p class="muted">Dica: troque sua senha no painel 👤 Minha conta (canto superior direito).</p>
+        <p class="muted">Dica: troque sua senha no painel <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg> Minha conta (canto superior direito).</p>
         <div class="modal-acoes mt-20">
           <button class="btn btn-primary" id="btn-boas-vindas-ok">Começar</button>
         </div>

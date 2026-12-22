@@ -60,7 +60,7 @@ document.getElementById('btn-exportar').addEventListener('click', async () => {
   params.set('formato', formato);
 
   btn.disabled = true;
-  btn.textContent = '⏳ Gerando...';
+  btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-hourglass"></use></svg> Gerando...';
   try {
     const res = await fetch(`/api/exportar?${params.toString()}`);
     if (!res.ok) {
@@ -83,7 +83,7 @@ document.getElementById('btn-exportar').addEventListener('click', async () => {
     toast('Erro ao exportar: ' + e.message, 'erro');
   } finally {
     btn.disabled = false;
-    btn.textContent = '⬇ Exportar';
+    btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar';
   }
 });
 
@@ -149,7 +149,7 @@ async function exportarEscalaSelecionada() {
   if (formato === 'png') {
     const btn = document.getElementById('modal-exportar-escala-ok');
     btn.disabled = true;
-    btn.textContent = '⏳ Gerando...';
+    btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-hourglass"></use></svg> Gerando...';
     try {
       const dias = await obterDiasEscala(tipo, periodo);
       const blob = await gerarPngEscala(tipo, periodo, dias);
@@ -160,7 +160,7 @@ async function exportarEscalaSelecionada() {
       toast('Erro ao gerar imagem: ' + e.message, 'erro');
     } finally {
       btn.disabled = false;
-      btn.textContent = '⬇ Exportar';
+      btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar';
     }
     return;
   }
@@ -177,7 +177,7 @@ async function exportarEscalaSelecionada() {
 
   const btn = document.getElementById('modal-exportar-escala-ok');
   btn.disabled = true;
-  btn.textContent = '⏳ Gerando...';
+  btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-hourglass"></use></svg> Gerando...';
   try {
     const res = await fetch(`/api/exportar/escala?de=${de}&ate=${ate}&formato=${formato}`);
     if (!res.ok) {
@@ -200,7 +200,7 @@ async function exportarEscalaSelecionada() {
     toast('Erro ao exportar: ' + e.message, 'erro');
   } finally {
     btn.disabled = false;
-    btn.textContent = '⬇ Exportar';
+    btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar';
   }
 }
 

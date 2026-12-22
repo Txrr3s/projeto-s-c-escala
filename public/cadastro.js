@@ -31,10 +31,10 @@ function renderizarListaProfissionais() {
       <td>${fmtMoeda(p.salario_t2)}</td>
       <td>${p.chave_pix ? `<code>${escapeHtml(p.chave_pix)}</code>` : '<span class="muted">—</span>'}</td>
       <td style="text-align:right; white-space:nowrap;">
-        <button class="btn btn-sm" data-acao="folgas" data-id="${p.id}" title="Folgas / indisponibilidade (${App.folgasPorProf?.get(p.id)?.size || 0})">🚫</button>
-        <button class="btn btn-sm" data-acao="detalhes" data-id="${p.id}" title="Detalhes completos">📊</button>
-        <button class="btn btn-sm" data-acao="editar" data-id="${p.id}" title="Editar">✏️</button>
-        <button class="btn btn-sm btn-perigo" data-acao="excluir" data-id="${p.id}" title="Desativar">🗑️</button>
+        <button class="btn btn-sm" data-acao="folgas" data-id="${p.id}" title="Folgas / indisponibilidade (${App.folgasPorProf?.get(p.id)?.size || 0})"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg></button>
+        <button class="btn btn-sm" data-acao="detalhes" data-id="${p.id}" title="Detalhes completos"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-chart-bar"></use></svg></button>
+        <button class="btn btn-sm" data-acao="editar" data-id="${p.id}" title="Editar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-pencil"></use></svg></button>
+        <button class="btn btn-sm btn-perigo" data-acao="excluir" data-id="${p.id}" title="Desativar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg></button>
       </td>
     </tr>`).join('');
 }
@@ -46,7 +46,7 @@ function atualizarBotaoComparar() {
   const btn = document.getElementById('btn-comparar-prof');
   const n = App.selProfissionais.size;
   btn.style.display = n >= 1 ? '' : 'none';
-  btn.textContent = n >= 1 ? `📊 Comparar selecionados (${n})` : '📊 Comparar selecionados';
+  btn.innerHTML = n >= 1 ? `<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-chart-bar"></use></svg> Comparar selecionados (${n})` : '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-chart-bar"></use></svg> Comparar selecionados';
   const todos = document.getElementById('sel-todos-prof');
   const visiveis = App.profissionais.filter(p => p.nome.toLowerCase().includes((document.getElementById('busca-prof').value || '').toLowerCase()));
   todos.checked = visiveis.length > 0 && visiveis.every(p => App.selProfissionais.has(p.id));
@@ -138,11 +138,11 @@ function htmlDetalhesIndivual(d) {
         <td>${fmtMoeda(s.deve)}</td>
         <td>${fmtMoeda(s.pago)}</td>
         <td><strong class="text-vermelho">${fmtMoeda(s.faltam)}</strong></td>
-        <td style="text-align:right;"><button class="btn btn-sm" data-acao="quitar" data-pid="${d.id}" data-semana="${s.semana_ref}" data-faltam="${s.faltam}" title="Registrar pagamento desta semana">💰 Quitar</button></td>
+        <td style="text-align:right;"><button class="btn btn-sm" data-acao="quitar" data-pid="${d.id}" data-semana="${s.semana_ref}" data-faltam="${s.faltam}" title="Registrar pagamento desta semana"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-coins"></use></svg> Quitar</button></td>
       </tr>`).join('')}
       </tbody></table>`);
   } else {
-    html.push('<p class="muted">Nenhuma pendência. Tudo pago. 🎉</p>');
+    html.push('<p class="muted">Nenhuma pendência. Tudo pago. <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-confetti"></use></svg></p>');
   }
   html.push('</div>');
 
@@ -297,7 +297,7 @@ async function abrirModalFolgas(profId) {
   if (!p) return;
   await carregarFolgas();
   const folgas = await api(`/api/folgas?prof_id=${profId}`);
-  abrirModalDetalhes(`🚫 Folgas — ${escapeHtml(p.nome)}`, `
+  abrirModalDetalhes(`<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> Folgas — ${escapeHtml(p.nome)}`, `
     <p class="muted">Dias em que <strong>${escapeHtml(p.nome)}</strong> não pode trabalhar. Esses dias ficam bloqueados na tabela de escala e o preenchimento automático os respeita.</p>
     <div style="display:flex; gap:8px; align-items:center; margin:12px 0; flex-wrap:wrap;">
       <input type="date" id="folga-nova-data" />
@@ -307,7 +307,7 @@ async function abrirModalFolgas(profId) {
     ${folgas.length
       ? `<ul style="list-style:none; display:flex; flex-wrap:wrap; gap:8px;">${folgas.map(f => `
           <li><span class="badge">${fmtBR(f.data)}</span>
-          <button class="btn btn-sm btn-perigo" data-acao="folga-del" data-id="${f.id}" data-prof="${profId}" title="Remover">✕</button></li>`).join('')}</ul>`
+          <button class="btn btn-sm btn-perigo" data-acao="folga-del" data-id="${f.id}" data-prof="${profId}" title="Remover"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg></button></li>`).join('')}</ul>`
       : '<p class="muted">Nenhuma folga cadastrada.</p>'}
   `);
   document.getElementById('folga-add').onclick = async () => {

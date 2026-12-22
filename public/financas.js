@@ -124,7 +124,7 @@ function renderizarFechamento(linhas) {
     else status = '<span class="badge badge-pendente">Pendente</span>';
 
     const btnPagar = l.deve > 0 && faltam > 0
-      ? `<button class="btn btn-sm btn-primary" data-acao="pagar" data-id="${l.id}">💰 Pagar</button>`
+      ? `<button class="btn btn-sm btn-primary" data-acao="pagar" data-id="${l.id}"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-coins"></use></svg> Pagar</button>`
       : '';
 
     return `

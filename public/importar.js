@@ -2,7 +2,7 @@
  * importar.js — importador do grupo de WhatsApp:
  *  - gera o modelo padrão (semana/mês, com nomes preenchidos)
  *  - interpreta o texto colado (preview linha a linha, erros apontados)
- *  - aplica: "folgo/vou pegar" vira pedido de folga (fila no painel 👤)
+ *  - aplica: "folgo/vou pegar" vira pedido de folga (fila no painel <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg>)
  *    e "disponho" registra disponibilidade (bolinha ● na escala)
  * Exposto como window.Importar (auth.js usa para o badge da conta).
  * ========================================================= */
@@ -17,7 +17,7 @@ window.Importar = (() => {
     'novo-pedido': '🆕 pedido de folga (vai para a fila de aprovação)',
     'já-pendente': '⏭️ já há pedido pendente — pulado',
     'já-cadastrada': '⏭️ folga já cadastrada — pulado',
-    'nova-disponibilidade': '🟢 disponibilidade registrada',
+    'nova-disponibilidade': '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-circle"></use></svg> disponibilidade registrada',
     'cancela-pendente': '↩️ cancela o pedido de folga pendente',
     'cancela-folga-ativa': '↩️ cancela a folga ativa',
   };
@@ -89,12 +89,12 @@ window.Importar = (() => {
   function linhaHtml(l) {
     const cab = `<div class="imp-linha-cab"><strong>${escapeHtml(l.nome || '(sem nome)')}</strong> <span class="muted">(linha ${l.linha})</span></div>`;
     if (l.erros.length && !l.prof_id) {
-      return `<div class="imp-linha imp-erro">${cab}${l.erros.map(e => `<div class="imp-erro-msg">❌ ${escapeHtml(e)}</div>`).join('')}</div>`;
+      return `<div class="imp-linha imp-erro">${cab}${l.erros.map(e => `<div class="imp-erro-msg"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x-circle"></use></svg> ${escapeHtml(e)}</div>`).join('')}</div>`;
     }
     // Nome conhecido: mostra os efeitos + quaisquer erros pontuais (data inválida, contradição…)
     const cls = l.erros.length ? 'imp-atencao' : 'imp-ok';
     const corpo = Object.keys(l.efeitos).length ? resumoLinha(l) : '<div class="muted">nenhuma data nos campos</div>';
-    const errs = l.erros.length ? l.erros.map(e => `<div class="imp-erro-msg">❌ ${escapeHtml(e)}</div>`).join('') : '';
+    const errs = l.erros.length ? l.erros.map(e => `<div class="imp-erro-msg"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x-circle"></use></svg> ${escapeHtml(e)}</div>`).join('') : '';
     return `<div class="imp-linha ${cls}">${cab}${corpo}${errs}</div>`;
   }
 
@@ -144,7 +144,7 @@ window.Importar = (() => {
     }
   }
 
-  // ---------- Fila de pedidos de folga (painel 👤 Minha conta) ----------
+  // ---------- Fila de pedidos de folga (painel <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg> Minha conta) ----------
 
   async function atualizarFila() {
     try {
@@ -156,8 +156,8 @@ window.Importar = (() => {
         <div class="pedido-linha" data-solic-id="${s.id}">
           <div><strong>${escapeHtml(s.nome)}</strong> — folga em <strong>${fmtBR(s.data)}</strong></div>
           <div class="form-row">
-            <button class="btn btn-sm" data-acao="aprovar" title="Aprovar: o dia sai da escala e vira folga">✅ Aprovar</button>
-            <button class="btn btn-sm btn-perigo" data-acao="rejeitar" title="Recusar o pedido">✕ Recusar</button>
+            <button class="btn btn-sm" data-acao="aprovar" title="Aprovar: o dia sai da escala e vira folga"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-check-circle"></use></svg> Aprovar</button>
+            <button class="btn btn-sm btn-perigo" data-acao="rejeitar" title="Recusar o pedido"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg> Recusar</button>
           </div>
         </div>`).join('');
       if (window.Auth && window.Auth.atualizarBadgeConta) window.Auth.atualizarBadgeConta();

@@ -162,8 +162,8 @@ window.Auth = (() => {
         <div class="pedido-linha" data-pedido-id="${p.id}">
           <div><strong>${escapeHtml(p.nome)}</strong> <span class="muted">(${escapeHtml(p.email)})</span></div>
           <div class="form-row">
-            <button class="btn btn-sm" data-acao="aprovar">✅ Aprovar</button>
-            <button class="btn btn-sm btn-perigo" data-acao="rejeitar">✕ Recusar</button>
+            <button class="btn btn-sm" data-acao="aprovar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-check-circle"></use></svg> Aprovar</button>
+            <button class="btn btn-sm btn-perigo" data-acao="rejeitar"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-x"></use></svg> Recusar</button>
           </div>
         </div>`).join('');
     } catch (e) {
@@ -259,7 +259,7 @@ window.Auth = (() => {
     }
     if (d.autor && d.autor !== (usuario ? usuario.nome : '')) {
       const rotulo = ROTULOS_RECURSO[d.recurso] || d.recurso;
-      toast(`🔄 ${d.autor} alterou ${rotulo}`);
+      toast(`${d.autor} alterou ${rotulo}`);
     }
     // Agrupa rajadas de eventos (ex.: copiar semana = várias escritas)
     clearTimeout(timerRecarga);

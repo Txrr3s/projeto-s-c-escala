@@ -258,8 +258,8 @@ function atualizarControlesEscala() {
     nota.textContent = estado === 'aberto'
       ? 'Selecione o profissional em cada célula para agendar; deixe vazio para remover. Salvamento automático.'
       : estado === 'parcial'
-        ? '🔒 Dias que já passaram ficam somente leitura; da hoje em diante é editável.'
-        : '🔒 Período encerrado — somente leitura. Semanas/meses que já passaram não podem mais ser editados.';
+        ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-lock"></use></svg> Dias que já passaram ficam somente leitura; da hoje em diante é editável.'
+        : '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-lock"></use></svg> Período encerrado — somente leitura. Semanas/meses que já passaram não podem mais ser editados.';
   }
 }
 
@@ -338,7 +338,7 @@ async function renderizarEscalaMensal() {
             <div class="sem-card">
               <span class="sem-range">${semanaCurta(monday)}</span>
               ${atual ? '<span class="sem-chip chip-atual">atual</span>' : ''}
-              ${encerrada ? '<span class="sem-chip chip-encerrada">🔒 encerrada</span>' : ''}
+              ${encerrada ? '<span class="sem-chip chip-encerrada"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-lock"></use></svg> encerrada</span>' : ''}
             </div>
           </td>`
         : '';
@@ -415,7 +415,7 @@ function abrirCelulaPop(btn) {
     <div class="cel-pop-head">${DIAS_SEMANA[dow]} · ${fmtBR(iso)} — <span class="badge badge-turno${turno}">Turno ${turno}</span></div>
     ${[...sel.options].map(o => {
       const atual = o.value === sel.value;
-      return `<button type="button" role="option" aria-selected="${atual}" class="cel-pop-item${atual ? ' sel' : ''}" data-valor="${o.value}" ${o.disabled ? 'disabled' : ''}>${o.disabled ? '🚫 ' : atual ? '✓ ' : ''}${escapeHtml(o.textContent)}</button>`;
+      return `<button type="button" role="option" aria-selected="${atual}" class="cel-pop-item${atual ? ' sel' : ''}" data-valor="${o.value}" ${o.disabled ? 'disabled' : ''}>${o.disabled ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> ' : atual ? '✓ ' : ''}${escapeHtml(o.textContent)}</button>`;
     }).join('')}
   `;
   document.body.appendChild(el);
@@ -766,13 +766,13 @@ function avisoPendenciasHtml(pendencias) {
       <td>${fmtMoeda(p.pago)}</td>
       <td><strong style="color: var(--red);">${fmtMoeda(p.faltam)}</strong></td>
       <td style="text-align:right; white-space:nowrap;">
-        <button class="btn btn-sm btn-primary" data-acao="quitar" data-pid="${p.profissional_id}" data-semana="${p.semana_ref}" data-faltam="${p.faltam}">💰 Quitar</button>
+        <button class="btn btn-sm btn-primary" data-acao="quitar" data-pid="${p.profissional_id}" data-semana="${p.semana_ref}" data-faltam="${p.faltam}"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-coins"></use></svg> Quitar</button>
       </td>
     </tr>`).join('');
 
   return `
     <div class="aviso-pendencia">
-      <div class="aviso-titulo">⚠️ PAGAMENTO PENDENTE — ${pendencias.length} semana(s) encerrada(s) sem pagamento total (${fmtMoeda(total)} em aberto)</div>
+      <div class="aviso-titulo"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-warning"></use></svg> PAGAMENTO PENDENTE — ${pendencias.length} semana(s) encerrada(s) sem pagamento total (${fmtMoeda(total)} em aberto)</div>
       <div class="aviso-corpo">
         <div class="table-wrap">
           <table class="data">
@@ -851,7 +851,7 @@ function abrirModalLimpar() {
       clearInterval(limparContador);
       limparContador = null;
       btn.disabled = false;
-      texto.textContent = '🗑️ Apagar tudo';
+      texto.innerHTML = '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg> Apagar tudo';
     } else {
       texto.textContent = `Aguarde ${restante}s…`;
     }
@@ -920,7 +920,7 @@ function aplicarTema(tema, animar) {
 
   const btn = document.getElementById('btn-tema');
   if (btn) {
-    btn.textContent = tema === 'escuro' ? '☀️' : '🌙';
+    btn.innerHTML = tema === 'escuro' ? '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-sun"></use></svg>' : '<svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-moon"></use></svg>';
     btn.title = tema === 'escuro' ? 'Usar tema claro (branco)' : 'Usar tema escuro';
     if (animar) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
   }

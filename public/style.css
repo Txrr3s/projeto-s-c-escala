@@ -192,6 +192,16 @@ h2.section-title {
   .grid-2, .grid-4 { grid-template-columns: 1fr; }
 }
 
+/* ===== Ícones Phosphor (sprite /icons.svg; herdam currentColor e escalam com o texto) ===== */
+.ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+  vertical-align: -0.22em;
+  fill: currentColor;
+  display: inline-block;
+}
+
 /* ===== Botões (visual shadcn/ui: h-9, radius-md, focus ring, variants) ===== */
 .btn {
   display: inline-flex;
