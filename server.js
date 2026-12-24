@@ -48,7 +48,7 @@ const emailValido = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').tri
 
 // ---------- Sessões (em memória; reiniciar o servidor exige login de novo) ----------
 
-const sessoes = new Map(); // token -> { id, nome, email }
+const sessoes = new Map(); // token -> { id, nome, email, papel }
 
 function parseCookies(req) {
   const saida = {};
@@ -61,7 +61,7 @@ function parseCookies(req) {
 
 function abrirSessao(res, conta) {
   const token = crypto.randomBytes(24).toString('hex');
-  sessoes.set(token, { id: conta.id, nome: conta.nome, email: conta.email });
+  sessoes.set(token, { id: conta.id, nome: conta.nome, email: conta.email, papel: conta.papel || 'admin' });
   res.setHeader('Set-Cookie', `sc_sess=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
 }
 
@@ -124,7 +124,7 @@ app.post('/api/auth/login', (req, res) => {
     primeiraAcesso = true;
   }
   abrirSessao(res, conta);
-  res.json({ id: conta.id, nome: conta.nome, email: conta.email, primeiraAcesso });
+  res.json({ id: conta.id, nome: conta.nome, email: conta.email, papel: conta.papel || 'admin', primeiraAcesso });
 });
 
 app.post('/api/auth/pedido', (req, res) => {
@@ -148,7 +148,7 @@ app.post('/api/auth/pedido', (req, res) => {
   }
   const salt = gerarSalt();
   db.run(
-    'INSERT INTO contas (nome, email, senha_hash, salt, status, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'pendente\', 1, ?)',
+    'INSERT INTO contas (nome, email, senha_hash, salt, status, papel, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'pendente\', \'profissional\', 1, ?)',
     [String(nome).trim(), String(email).trim(), hashSenha(senha, salt), salt, db.nowIso()]
   );
   db.logAuditoria('conta', 'criar', `Novo pedido de acesso: ${nome} (${String(email).trim()})`);
@@ -162,6 +162,27 @@ app.use('/api', (req, res, next) => {
   if (usuarioDaReq(req)) return next();
   res.status(401).json({ erro: 'Não autenticado.' });
 });
+
+// ---------- Papéis de conta ----------
+// admin = acesso total; profissional = só a aba Escala (ela mesmo registra os
+// dias que pode). O papel viaja na sessão; se o admin mudar o papel de alguém,
+// as sessões ativas dessa conta são atualizadas na hora (rota de papel abaixo).
+
+const PAPEIS = ['admin', 'profissional'];
+
+function soAdmin(req, res, next) {
+  const usuario = usuarioDaReq(req);
+  if (usuario && usuario.papel === 'admin') return next();
+  res.status(403).json({ erro: 'Acesso restrito ao administrador.' });
+}
+
+/** Quantas contas ativas têm papel admin (guarda do último administrador). */
+function qtdAdminsAtivos() {
+  return db.all("SELECT COUNT(*) AS n FROM contas WHERE status = 'ativa' AND papel = 'admin'")[0].n;
+}
+
+// Prefixos inteiros que só o admin acessa (qualquer método).
+app.use(['/api/remedios', '/api/importar', '/api/pagamentos', '/api/financeiro', '/api/pendencias', '/api/grafico', '/api/auditoria', '/api/admin', '/api/exportar'], soAdmin);
 
 app.get('/api/auth/eu', (req, res) => {
   const usuario = usuarioDaReq(req);
@@ -189,14 +210,14 @@ app.post('/api/auth/senha', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/auth/pedidos', (req, res) => {
+app.get('/api/auth/pedidos', soAdmin, (req, res) => {
   const rows = db.all(
     'SELECT id, nome, email, criado_em FROM contas WHERE status = \'pendente\' ORDER BY criado_em ASC'
   );
   res.json(rows);
 });
 
-app.post('/api/auth/pedidos/:id/aprovar', (req, res) => {
+app.post('/api/auth/pedidos/:id/aprovar', soAdmin, (req, res) => {
   const usuario = usuarioDaReq(req);
   const id = Number(req.params.id);
   const contas = db.all('SELECT id, nome, email, status FROM contas WHERE id = ?', [id]);
@@ -211,7 +232,7 @@ app.post('/api/auth/pedidos/:id/aprovar', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/pedidos/:id/rejeitar', (req, res) => {
+app.post('/api/auth/pedidos/:id/rejeitar', soAdmin, (req, res) => {
   const usuario = usuarioDaReq(req);
   const id = Number(req.params.id);
   const contas = db.all('SELECT id, nome, email, status FROM contas WHERE id = ?', [id]);
@@ -219,6 +240,36 @@ app.post('/api/auth/pedidos/:id/rejeitar', (req, res) => {
   if (contas[0].status !== 'pendente') return res.status(409).json({ erro: 'Este pedido não está mais pendente.' });
   db.run('UPDATE contas SET status = \'rejeitada\' WHERE id = ?', [id]);
   db.logAuditoria('conta', 'rejeitar', `Pedido recusado: ${contas[0].nome} (${contas[0].email}) por ${usuario.nome}`);
+  emitirDados('contas', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** GET /api/auth/contas → todas as contas (só admin). Usada pela aba Cadastro. */
+app.get('/api/auth/contas', soAdmin, (req, res) => {
+  const rows = db.all(
+    'SELECT id, nome, email, status, papel, primeiro_acesso, criado_em, aprovado_por, aprovado_em FROM contas ORDER BY status ASC, nome COLLATE NOCASE'
+  );
+  res.json(rows);
+});
+
+/** PUT /api/auth/contas/:id/papel { papel } → troca o papel de uma conta (só admin). */
+app.put('/api/auth/contas/:id/papel', soAdmin, (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const id = Number(req.params.id);
+  const { papel } = req.body || {};
+  if (!PAPEIS.includes(papel)) return res.status(400).json({ erro: 'Papel inválido (use "admin" ou "profissional").' });
+  const contas = db.all('SELECT id, nome, email, status, papel FROM contas WHERE id = ?', [id]);
+  if (!contas.length) return res.status(404).json({ erro: 'Conta não encontrada.' });
+  const antes = contas[0].papel || 'admin';
+  if (antes === papel) return res.json({ ok: true });
+  // Guarda: o banco nunca fica sem administrador ativo
+  if (papel !== 'admin' && contas[0].status === 'ativa' && antes === 'admin' && qtdAdminsAtivos() <= 1) {
+    return res.status(400).json({ erro: 'Esta é a única conta admin ativa — não dá para rebaixá-la.' });
+  }
+  db.run('UPDATE contas SET papel = ? WHERE id = ?', [papel, id]);
+  // Sessões ativas da conta passam a valer o novo papel na hora
+  for (const s of sessoes.values()) if (s.id === id) s.papel = papel;
+  db.logAuditoria('conta', 'editar', `Papel de ${contas[0].nome} (${contas[0].email}): ${antes} → ${papel}, por ${usuario.nome}`);
   emitirDados('contas', usuario.nome);
   res.json({ ok: true });
 });
@@ -232,7 +283,7 @@ function semearAdminPadrao() {
   const nome = process.env.SC_ADMIN_NOME || 'Administrador';
   const salt = gerarSalt();
   db.run(
-    'INSERT INTO contas (nome, email, senha_hash, salt, status, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'ativa\', 1, ?)',
+    'INSERT INTO contas (nome, email, senha_hash, salt, status, papel, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'ativa\', \'admin\', 1, ?)',
     [nome, email, hashSenha(senha, salt), salt, db.nowIso()]
   );
   console.log(`Conta admin padrão criada → e-mail: ${email} | senha: ${senha} (troque a senha no painel de conta)`);
@@ -258,7 +309,7 @@ app.get('/api/profissionais', (req, res) => {
   res.json(rows);
 });
 
-app.post('/api/profissionais', (req, res) => {
+app.post('/api/profissionais', soAdmin, (req, res) => {
   const { nome, salario_t1, salario_t2, chave_pix } = req.body || {};
   if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Nome é obrigatório.' });
   try {
@@ -276,7 +327,7 @@ app.post('/api/profissionais', (req, res) => {
   }
 });
 
-app.put('/api/profissionais/:id', (req, res) => {
+app.put('/api/profissionais/:id', soAdmin, (req, res) => {
   const id = Number(req.params.id);
   const atual = db.all('SELECT * FROM profissionais WHERE id = ?', [id]);
   if (!atual.length) return res.status(404).json({ erro: 'Profissional não encontrado.' });
@@ -304,7 +355,7 @@ app.put('/api/profissionais/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-app.delete('/api/profissionais/:id', (req, res) => {
+app.delete('/api/profissionais/:id', soAdmin, (req, res) => {
   const id = Number(req.params.id);
   const atual = db.all('SELECT * FROM profissionais WHERE id = ?', [id]);
   if (!atual.length) return res.status(404).json({ erro: 'Profissional não encontrado.' });
@@ -324,7 +375,7 @@ app.delete('/api/profissionais/:id', (req, res) => {
  * turnos totais T1/T2, valores, pagamentos, saldo, turnos por mês (12),
  * turnos na semana atual/últimos 30 dias e semanas encerradas com pagamento pendente.
  */
-app.get('/api/profissionais/detalhes', (req, res) => {
+app.get('/api/profissionais/detalhes', soAdmin, (req, res) => {
   const profs = db.all('SELECT * FROM profissionais ORDER BY nome COLLATE NOCASE');
   const escala = db.all('SELECT data, prof_t1, prof_t2 FROM escala ORDER BY data ASC');
   const pags = db.all('SELECT profissional_id, semana_ref, SUM(valor) AS total FROM pagamentos GROUP BY profissional_id, semana_ref');
@@ -460,7 +511,7 @@ app.get('/api/folgas', (req, res) => {
 });
 
 /** POST /api/folgas { prof_id, data } → cadastra um dia de folga. */
-app.post('/api/folgas', (req, res) => {
+app.post('/api/folgas', soAdmin, (req, res) => {
   const { prof_id, data } = req.body || {};
   if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return res.status(400).json({ erro: 'Data inválida (use YYYY-MM-DD).' });
   const p = db.all('SELECT id, nome, ativo FROM profissionais WHERE id = ?', [Number(prof_id)]);
@@ -475,7 +526,7 @@ app.post('/api/folgas', (req, res) => {
 });
 
 /** DELETE /api/folgas/:id → remove uma folga. */
-app.delete('/api/folgas/:id', (req, res) => {
+app.delete('/api/folgas/:id', soAdmin, (req, res) => {
   const row = db.all(
     'SELECT f.prof_id, p.nome, f.data FROM folgas f JOIN profissionais p ON p.id = f.prof_id WHERE f.id = ?',
     [Number(req.params.id)]
@@ -880,7 +931,7 @@ app.get('/api/solicitacoes', (req, res) => {
 });
 
 /** POST /api/solicitacoes/:id/aprovar → vira folga de verdade (e limpa célula escalada). */
-app.post('/api/solicitacoes/:id/aprovar', (req, res) => {
+app.post('/api/solicitacoes/:id/aprovar', soAdmin, (req, res) => {
   const row = db.all('SELECT id, prof_id, data, status FROM solicitacoes WHERE id = ?', [Number(req.params.id)]);
   if (!row.length) return res.status(404).json({ erro: 'Solicitação não encontrada.' });
   if (row[0].status !== 'pendente') return res.status(409).json({ erro: 'Esta solicitação não está mais pendente.' });
@@ -898,7 +949,7 @@ app.post('/api/solicitacoes/:id/aprovar', (req, res) => {
 });
 
 /** POST /api/solicitacoes/:id/rejeitar → recusa o pedido. */
-app.post('/api/solicitacoes/:id/rejeitar', (req, res) => {
+app.post('/api/solicitacoes/:id/rejeitar', soAdmin, (req, res) => {
   const row = db.all('SELECT id, status FROM solicitacoes WHERE id = ?', [Number(req.params.id)]);
   if (!row.length) return res.status(404).json({ erro: 'Solicitação não encontrada.' });
   if (row[0].status !== 'pendente') return res.status(409).json({ erro: 'Esta solicitação não está mais pendente.' });

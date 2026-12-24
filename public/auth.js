@@ -6,6 +6,7 @@
 
 window.Auth = (() => {
   let usuario = null;          // { id, nome, email }
+  let papel = 'admin';        // papel da conta logada: admin (tudo) | profissional (só a aba Escala)
   let es = null;               // EventSource (canal ao vivo)
   let falhasSSE = 0;
   let timerRecarga = null;
@@ -57,16 +58,49 @@ window.Auth = (() => {
 
   function entrarNaApp(eu) {
     usuario = { id: eu.id, nome: eu.nome, email: eu.email };
+    papel = eu.papel || 'admin';
     window.App.usuario = usuario;
     esconderLogin();
     const btn = $('btn-conta');
     btn.hidden = false;
     $('conta-label').textContent = eu.nome;
     btn.title = `Conectado como ${eu.nome} (${eu.email}) — abrir painel da conta`;
+    aplicarRestriccoesUI();
     conectarSSE();
     if (typeof window.carregarDadosDoApp === 'function') window.carregarDadosDoApp();
     listarPedidos().catch(() => {}); // badge de pedidos pendentes já na topbar
     if (eu.primeiraAcesso) $('modal-boas-vindas').hidden = false;
+  }
+
+  // ---------- Papéis: profissional só enxerga a aba Escala ----------
+
+  function ehAdmin() { return papel === 'admin'; }
+
+  /** Esconde/mostra a interface conforme o papel da conta logada. */
+  function aplicarRestriccoesUI() {
+    const admin = ehAdmin();
+    document.querySelectorAll('.tab-btn').forEach((b) => { b.hidden = !admin && b.dataset.tab !== 'escala'; });
+    if (!admin) {
+      // Garante que a aba visível/ativa seja sempre a Escala
+      const btnEscala = document.querySelector('.tab-btn[data-tab="escala"]');
+      if (btnEscala && !btnEscala.classList.contains('active')) btnEscala.click();
+    }
+    const btnImportar = $('btn-importar');
+    if (btnImportar) btnImportar.hidden = !admin;
+    const btnExportar = $('btn-exportar-escala');
+    if (btnExportar) btnExportar.hidden = !admin;
+  }
+
+  /** O admin pode ter mudado o papel desta conta (evento SSE 'contas'): sincroniza. */
+  async function sincronizarPapel() {
+    try {
+      const eu = await api('/api/auth/eu');
+      const novo = eu.papel || 'admin';
+      if (novo === papel) return;
+      papel = novo;
+      aplicarRestriccoesUI();
+      toast(novo === 'admin' ? 'Seu acesso agora é de administrador.' : 'Seu acesso foi restrito à aba Escala.', 'ok');
+    } catch { /* sessão pode ter expirado — o SSE cuida do resto */ }
   }
 
   // ---------- Formulário de login ----------
@@ -148,6 +182,14 @@ window.Auth = (() => {
   }
 
   async function listarPedidos() {
+    if (!ehAdmin()) {
+      // Pedidos de acesso são geridos só por admin — nem listar tenta
+      qtdPedidosAcesso = 0;
+      atualizarBadgeConta();
+      const wrap = $('conta-pedidos-wrap');
+      if (wrap) wrap.hidden = true;
+      return;
+    }
     try {
       const pedidos = await api('/api/auth/pedidos');
       const wrap = $('conta-pedidos-wrap');
@@ -253,7 +295,7 @@ window.Auth = (() => {
   }
 
   function atualizacaoRemota(d) {
-    if (d.recurso === 'contas') listarPedidos().catch(() => {}); // badge na topbar em tempo real
+    if (d.recurso === 'contas') { listarPedidos().catch(() => {}); sincronizarPapel(); } // badge na topbar + papel em tempo real
     if (d.recurso === 'solicitacoes') {
       window.Importar.atualizarFila(); // fila de folgas + badge (painel conta)
       window.Importar.carregarDisponiveis(); // bolinhas ● da escala
@@ -280,5 +322,5 @@ window.Auth = (() => {
     }
   }
 
-  return { aoArrancar, sessaoExpirou, atualizarBadgeConta, usuario: () => usuario };
+  return { aoArrancar, sessaoExpirou, atualizarBadgeConta, ehAdmin, usuario: () => usuario };
 })();

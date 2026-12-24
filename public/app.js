@@ -743,6 +743,7 @@ document.getElementById('btn-consultar-dia').addEventListener('click', async () 
 // =========================================================
 
 async function atualizarAvisoPendencias() {
+  if (window.Auth && window.Auth.ehAdmin && !window.Auth.ehAdmin()) return; // pendências financeiras são do admin
   let dados;
   try {
     dados = await api('/api/pendencias');

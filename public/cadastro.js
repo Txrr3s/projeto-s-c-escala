@@ -9,6 +9,7 @@ async function carregarCadastro() {
   } catch (e) {
     toast('Erro ao carregar profissionais: ' + e.message, 'erro');
   }
+  await carregarContas();
 }
 
 function renderizarListaProfissionais() {
@@ -336,3 +337,63 @@ async function abrirModalFolgas(profId) {
     }
   };
 }
+
+// ---------- Contas de acesso (papel: admin x profissional) ----------
+// A aba Cadastro só aparece para admin, mas a carga é defendida também aqui.
+
+async function carregarContas() {
+  if (!window.Auth || !window.Auth.ehAdmin || !window.Auth.ehAdmin()) return;
+  try {
+    renderizarContas(await api('/api/auth/contas'));
+  } catch { /* sem permissão ou servidor fora — não bloqueia o resto */ }
+}
+
+function badgeStatusConta(status) {
+  if (status === 'ativa') return '<span class="badge badge-pago">Ativa</span>';
+  if (status === 'pendente') return '<span class="badge badge-pendente">Pendente</span>';
+  return '<span class="badge badge-pendente">Rejeitada</span>';
+}
+
+function renderizarContas(contas) {
+  const tbody = document.getElementById('contas-tbody');
+  if (!tbody) return;
+  if (!contas.length) {
+    tbody.innerHTML = '<tr><td colspan="4" class="muted" style="text-align:center;">Nenhuma conta.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = contas.map((c) => `
+    <tr data-id="${c.id}">
+      <td>${escapeHtml(c.nome)}</td>
+      <td><code>${escapeHtml(c.email)}</code></td>
+      <td>${badgeStatusConta(c.status)}</td>
+      <td>
+        <select class="sel-papel" data-id="${c.id}" aria-label="Papel de ${escapeHtml(c.nome)}">
+          <option value="admin" ${c.papel === 'admin' ? 'selected' : ''}>Admin</option>
+          <option value="profissional" ${c.papel !== 'admin' ? 'selected' : ''}>Profissional</option>
+        </select>
+      </td>
+    </tr>`).join('');
+  tbody.querySelectorAll('select').forEach((sel) => UI.enhance(sel));
+}
+
+// Troca de papel (delegação; o select customizado dispara change nativo)
+document.getElementById('contas-tbody').addEventListener('change', async (e) => {
+  const sel = e.target.closest('select.sel-papel');
+  if (!sel) return;
+  const id = sel.dataset.id;
+  const papel = sel.value;
+  sel.disabled = true;
+  try {
+    await api(`/api/auth/contas/${id}/papel`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ papel }),
+    });
+    toast('Papel atualizado.', 'ok');
+  } catch (err) {
+    toast('Erro ao alterar papel: ' + err.message, 'erro');
+  } finally {
+    sel.disabled = false;
+    await carregarContas(); // sempre reconferir o que está no banco
+  }
+});

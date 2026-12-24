@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS contas (
   senha_hash      TEXT NOT NULL,
   salt            TEXT NOT NULL,
   status          TEXT NOT NULL DEFAULT 'pendente', -- pendente | ativa | rejeitada
+  papel           TEXT NOT NULL DEFAULT 'admin',    -- admin (acesso total) | profissional (só a aba Escala)
   primeiro_acesso INTEGER NOT NULL DEFAULT 1,        -- 1 até o primeiro login (mensagem de boas-vindas)
   criado_em       TEXT NOT NULL,
   aprovado_por    TEXT NOT NULL DEFAULT '',
@@ -133,6 +134,21 @@ async function init() {
     db = new SQL.Database();
   }
   db.run(SCHEMA);
+  migrarContasPapel();
+}
+
+/**
+ * Migração de bancos antigos: a coluna `papel` em contas não existia antes.
+ * Contas existentes viram 'admin' (DEFAULT) — quem administra rebaixa/
+ * promove pelo seletor de papel na aba Cadastro.
+ */
+function migrarContasPapel() {
+  const cols = all('PRAGMA table_info(contas)');
+  if (cols.some((c) => c.name === 'papel')) return;
+  run("ALTER TABLE contas ADD COLUMN papel TEXT NOT NULL DEFAULT 'admin'");
+  // Pedidos ainda não aprovados são contas novas: nascem profissional
+  // (o admin promove pelo seletor na aba Cadastro depois de aprovar).
+  run("UPDATE contas SET papel = 'profissional' WHERE status = 'pendente'");
 }
 
 /** Persiste o banco inteiro em disco (chamado após cada escrita). */

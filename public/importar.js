@@ -147,6 +147,17 @@ window.Importar = (() => {
   // ---------- Fila de pedidos de folga (painel <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-user"></use></svg> Minha conta) ----------
 
   async function atualizarFila() {
+    // A fila de aprovação de folgas é exclusivo do admin (o servidor devolve
+    // 403 para profissional) — nem tenta buscar.
+    if (window.Auth && window.Auth.ehAdmin && !window.Auth.ehAdmin()) {
+      qtdFolgaPendente = 0;
+      const wrap = $('conta-solicitacoes-wrap');
+      if (wrap) wrap.hidden = true;
+      const box = $('conta-solicitacoes');
+      if (box) box.innerHTML = '';
+      if (window.Auth && window.Auth.atualizarBadgeConta) window.Auth.atualizarBadgeConta();
+      return;
+    }
     try {
       const sols = await api('/api/solicitacoes?status=pendente');
       qtdFolgaPendente = sols.length;
