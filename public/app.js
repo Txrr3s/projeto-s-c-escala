@@ -94,6 +94,7 @@ document.getElementById('tabs').addEventListener('click', (e) => {
   if (nome === 'cadastro') carregarCadastro();
   if (nome === 'remedios') carregarRemedios();
   if (nome === 'financas') { carregarFinancas(); atualizarAvisoPendencias(); }
+  if (nome === 'despesas') carregarDespesas();
   if (nome === 'exportacao') prepararExportacao();
 });
 

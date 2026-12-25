@@ -26,6 +26,7 @@
       <button class="tab-btn" data-tab="cadastro">Cadastro</button>
       <button class="tab-btn" data-tab="remedios">Remédios</button>
       <button class="tab-btn" data-tab="financas">Finanças</button>
+      <button class="tab-btn" data-tab="despesas">Despesas</button>
       <button class="tab-btn" data-tab="exportacao">Exportação</button>
     </nav>
     <div class="topbar-acoes">
@@ -239,6 +240,102 @@
       </div>
     </section>
 
+    <!-- ============ ABA DESPESAS ============ -->
+    <section class="tab-panel" id="panel-despesas">
+      <div class="flex-between" style="margin-bottom: 16px;">
+        <h2 class="section-title" style="margin:0;">Despesas</h2>
+        <div class="form-row">
+          <button class="btn" id="desp-anterior"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-caret-left"></use></svg> Mês</button>
+          <button class="btn btn-primary" id="desp-atual">Mês atual</button>
+          <button class="btn" id="desp-proxima">Mês <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-caret-right"></use></svg></button>
+          <span class="muted" id="desp-mes-label"></span>
+        </div>
+      </div>
+
+      <div class="grid-4" id="desp-kpis" style="margin-bottom: 20px;"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 id="desp-cat-form-titulo">Nova categoria</h3>
+          <form id="form-desp-categoria">
+            <input type="hidden" id="desp-cat-id" />
+            <div class="form-row">
+              <label class="field" style="flex: 2; min-width: 200px;">Nome
+                <input type="text" id="desp-cat-nome" required maxlength="120" placeholder="ex.: Moradia" />
+              </label>
+              <label class="field" title="Cor usada na categoria">Cor
+                <input type="color" id="desp-cat-cor" value="#6366f1" />
+              </label>
+              <button type="submit" class="btn btn-primary" id="btn-salvar-desp-cat">Salvar</button>
+              <button type="button" class="btn" id="btn-cancelar-edicao-desp-cat" style="display:none;">Cancelar</button>
+            </div>
+          </form>
+          <div id="desp-cats-chips" class="mt-12" style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;"></div>
+        </div>
+
+        <div class="card">
+          <h3>Resumo por categoria <span class="muted" id="desp-resumo-mes"></span></h3>
+          <div id="desp-resumo" class="mt-12"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="flex-between">
+          <h3 id="desp-lanc-form-titulo">Lançamentos</h3>
+          <div class="form-row">
+            <label class="field">Categoria
+              <select id="desp-filtro-cat"></select>
+            </label>
+            <label class="field">Formato
+              <select id="desp-exp-formato">
+                <option value="pdf" data-icon="file-pdf">PDF</option>
+                <option value="txt" data-icon="file-text">TXT</option>
+              </select>
+            </label>
+            <button class="btn" id="btn-exportar-despesas" title="Exporta os lançamentos do mês exibido"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportar mês</button>
+          </div>
+        </div>
+        <form id="form-desp-lanc" class="mt-12">
+          <input type="hidden" id="desp-lanc-id" />
+          <div class="form-row">
+            <label class="field">Data
+              <input type="date" id="desp-lanc-data" required />
+            </label>
+            <label class="field">Categoria
+              <select id="desp-lanc-cat"></select>
+            </label>
+            <label class="field">Valor (R$)
+              <input type="number" id="desp-lanc-valor" min="0" step="0.01" required placeholder="0,00" />
+            </label>
+            <label class="field" style="flex: 2; min-width: 180px;">Descrição
+              <input type="text" id="desp-lanc-desc" maxlength="200" placeholder="ex.: aluguel" />
+            </label>
+            <label class="field field-check" title="Gasto fixo (aluguel, internet, etc.)">
+              <input type="checkbox" id="desp-lanc-fixo" /> Gasto fixo
+            </label>
+            <button type="submit" class="btn btn-primary" id="btn-salvar-desp-lanc">Salvar</button>
+            <button type="button" class="btn" id="btn-cancelar-edicao-desp-lanc" style="display:none;">Cancelar</button>
+          </div>
+        </form>
+        <div class="table-wrap mt-12">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Categoria</th>
+                <th>Descrição</th>
+                <th>Tipo</th>
+                <th>Valor</th>
+                <th style="text-align:right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="desp-tbody"></tbody>
+          </table>
+        </div>
+        <p class="muted mt-12">A tabela mostra os lançamentos do mês selecionado no topo. Excluir uma categoria remove todos os lançamentos dela.</p>
+      </div>
+    </section>
+
     <!-- ============ ABA FINANÇAS ============ -->
     <section class="tab-panel" id="panel-financas">
       <div class="flex-between" style="margin-bottom: 16px;">
@@ -360,7 +457,7 @@
       <div class="card card-perigo">
         <h3><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-warning"></use></svg> Zona de perigo — manutenção do banco de dados</h3>
         <p class="muted" style="margin-bottom: 12px;">
-          Apaga <strong>todos os dados</strong> do aplicativo: profissionais, escala, pagamentos, remédios e histórico de auditoria.
+          Apaga <strong>todos os dados</strong> do aplicativo: profissionais, escala, pagamentos, remédios, despesas e histórico de auditoria.
           A ação não pode ser desfeita. Um pop-up de confirmação exige espera de 3 segundos antes de liberar o botão.
         </p>
         <button class="btn btn-perigo" id="btn-limpar-banco"><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-trash"></use></svg> Limpar banco de dados</button>
@@ -599,6 +696,7 @@
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-identification-card"></use></svg> Cadastro</strong> — profissionais, salários e chave PIX. O botão <svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-prohibit"></use></svg> marca dias de folga (a opção sai das células do dia).</li>
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-pill"></use></svg> Remédios</strong> — catálogo de remédios e rotinas de horários (grade semanal por rotina; exportação TXT/PDF/imagem).</li>
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-coins"></use></svg> Finanças</strong> — fechamento semanal: turnos × salário do turno, pagamentos e pendências.</li>
+          <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-chart-bar"></use></svg> Despesas</strong> — gastos do dia a dia: categorias personalizadas, lançamentos e resumo mensal com comparação ao mês anterior.</li>
           <li><strong><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-download-simple"></use></svg> Exportação</strong> — relatórios em TXT, PDF ou imagem para WhatsApp.</li>
           <li><svg class="ic" aria-hidden="true"><use href="/icons.svg#ph-arrows-clockwise"></use></svg> <strong>Ao vivo</strong> — tudo que alguém altera aparece na hora nos outros computadores conectados.</li>
         </ul>
@@ -620,6 +718,7 @@
   <script src="/cadastro.js"></script>
   <script src="/remedios.js"></script>
   <script src="/financas.js"></script>
+  <script src="/despesas.js"></script>
   <script src="/exportacao.js"></script>
 </body>
 </html>

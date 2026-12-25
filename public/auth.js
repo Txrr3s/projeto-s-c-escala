@@ -267,6 +267,7 @@ window.Auth = (() => {
     pagamentos: 'os pagamentos',
     contas: 'as contas',
     remedios: 'os remédios',
+    despesas: 'as despesas',
     sistema: 'os dados',
   };
 
@@ -318,6 +319,7 @@ window.Auth = (() => {
       case 'panel-cadastro': carregarCadastro(); break;
       case 'panel-remedios': carregarRemedios(); break;
       case 'panel-financas': carregarFinancas(); atualizarAvisoPendencias(); break;
+      case 'panel-despesas': carregarDespesas(); break;
       case 'panel-exportacao': prepararExportacao(); break;
     }
   }

@@ -122,6 +122,30 @@ CREATE TABLE IF NOT EXISTS remedio_itens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_remedio_itens_rotina ON remedio_itens(rotina_id);
+
+-- Módulo Despesas: categorias personalizadas + lançamentos de gastos.
+-- O usuário cria as categorias (ex.: Moradia, Alimentação, Transporte);
+-- cada lançamento aponta para uma categoria. Excluir categoria remove os
+-- lançamentos dela (FK CASCADE + DELETE explícito nas rotas, igual remédios).
+CREATE TABLE IF NOT EXISTS despesas_categorias (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  nome      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  cor       TEXT NOT NULL DEFAULT '#6366f1',
+  criado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS despesas_lancamentos (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  valor        REAL NOT NULL DEFAULT 0,
+  data         TEXT NOT NULL,               -- YYYY-MM-DD
+  categoria_id INTEGER NOT NULL REFERENCES despesas_categorias(id) ON DELETE CASCADE,
+  descricao    TEXT NOT NULL DEFAULT '',
+  fixo         INTEGER NOT NULL DEFAULT 0,  -- 1 = gasto fixo (aluguel, internet…)
+  criado_em    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_desp_lanc_data ON despesas_lancamentos(data);
+CREATE INDEX IF NOT EXISTS idx_desp_lanc_cat ON despesas_lancamentos(categoria_id);
 `;
 
 async function init() {

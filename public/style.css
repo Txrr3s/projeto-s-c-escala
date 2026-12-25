@@ -114,7 +114,8 @@ body {
 
 @media (max-width: 620px) {
   .topbar-data { display: none; }
-  .tabs { flex-basis: 100%; justify-content: flex-start; }
+  /* especificidade maior que a regra base de .tabs (flex: 0 0 auto vem depois) */
+  .topbar .tabs { flex: 1 1 100%; min-width: 0; justify-content: flex-start; }
 }
 
 .brand {
@@ -195,6 +196,8 @@ h2.section-title {
 
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+/* itens de grid não podem ter min-content maior que a coluna (senão a track 1fr estoura a viewport no celular) */
+.grid-2 > *, .grid-4 > * { min-width: 0; }
 
 @media (max-width: 860px) {
   .grid-2, .grid-4 { grid-template-columns: 1fr; }
@@ -575,6 +578,16 @@ label.field.field-check { flex-direction: row; align-items: center; gap: 8px; pa
 .badge-periodo.atual { background: var(--green-soft); color: var(--green); }
 .badge-periodo.futuro { background: var(--blue-soft); color: var(--blue); }
 .badge-periodo.passado { background: var(--amber-soft); color: var(--amber); }
+
+/* Despesas: pinta de cor das categorias + barras do resumo por categoria */
+.desp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; flex: 0 0 auto; }
+.badge.desp-chip { background: var(--muted); color: var(--text); }
+.desp-resumo-item { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.desp-resumo-item:last-child { border-bottom: none; }
+.desp-resumo-nome { flex: 0 0 170px; display: flex; align-items: center; font-weight: 600; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desp-resumo-track { flex: 1; height: 10px; border-radius: 999px; background: var(--muted); overflow: hidden; }
+.desp-resumo-fill { display: block; height: 100%; border-radius: 999px; }
+.desp-resumo-vals { flex: 0 1 auto; font-size: 0.85rem; text-align: right; min-width: 0; margin-left: auto; }
 
 /* ===== KPI cards ===== */
 .kpi {

@@ -182,7 +182,7 @@ function qtdAdminsAtivos() {
 }
 
 // Prefixos inteiros que só o admin acessa (qualquer método).
-app.use(['/api/remedios', '/api/importar', '/api/pagamentos', '/api/financeiro', '/api/pendencias', '/api/grafico', '/api/auditoria', '/api/admin', '/api/exportar'], soAdmin);
+app.use(['/api/remedios', '/api/importar', '/api/pagamentos', '/api/financeiro', '/api/pendencias', '/api/grafico', '/api/auditoria', '/api/admin', '/api/exportar', '/api/despesas'], soAdmin);
 
 app.get('/api/auth/eu', (req, res) => {
   const usuario = usuarioDaReq(req);
@@ -703,6 +703,204 @@ app.delete('/api/remedios/itens/:id', (req, res) => {
   db.run('DELETE FROM remedio_itens WHERE id = ?', [id]);
   db.logAuditoria('remedio', 'excluir', `Horário ${atual[0].hora} (${atual[0].remedio_nome}) removido da rotina "${atual[0].rotina_nome}"`);
   emitirDados('remedios', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+// ---------- Módulo Despesas: categorias personalizadas + lançamentos ----------
+// O usuário cria as categorias de gasto que quiser (ex.: Moradia, Alimentação,
+// Transporte); cada lançamento { valor, data, categoria_id, descricao, fixo }
+// aponta para uma categoria. Excluir categoria remove os lançamentos dela
+// (mesmo padrão dos remédios: FK CASCADE + DELETE explícito nas rotas).
+
+function mesValido(m) {
+  const s = String(m || '');
+  if (!/^\d{4}-\d{2}$/.test(s)) return false;
+  const mes = Number(s.slice(5, 7)); // mês precisa estar entre 01 e 12 (2026-13 não é mês)
+  return mes >= 1 && mes <= 12;
+}
+function dataLancValida(d) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')); }
+function corValida(c) { return /^#[0-9a-fA-F]{6}$/.test(String(c || '')); }
+
+/** 'YYYY-MM' → 'YYYY-MM' do mês anterior. */
+function mesAnteriorKey(mes) {
+  const [ano, m] = String(mes).split('-').map(Number);
+  const d = new Date(ano, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** 'YYYY-MM' → 'DEZEMBRO DE 2026' (para títulos de exportação). */
+function rotuloMesExport(mes) {
+  const [ano, m] = String(mes).split('-').map(Number);
+  const nomes = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  return `${String(nomes[m - 1]).toUpperCase()} DE ${ano}`;
+}
+
+/** GET /api/despesas/categorias → categorias (com nº de lançamentos). */
+app.get('/api/despesas/categorias', (req, res) => {
+  const rows = db.all(`
+    SELECT c.*, (SELECT COUNT(*) FROM despesas_lancamentos l WHERE l.categoria_id = c.id) AS lancamentos
+    FROM despesas_categorias c ORDER BY c.nome COLLATE NOCASE`);
+  res.json(rows);
+});
+
+/** POST /api/despesas/categorias { nome, cor } → cria categoria. */
+app.post('/api/despesas/categorias', (req, res) => {
+  const { nome, cor } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Nome da categoria é obrigatório.' });
+  try {
+    db.run('INSERT INTO despesas_categorias (nome, cor, criado_em) VALUES (?, ?, ?)',
+      [String(nome).trim(), corValida(cor) ? cor : '#6366f1', db.nowIso()]);
+    const id = db.lastId();
+    db.logAuditoria('despesa', 'criar', `Categoria de despesa "${String(nome).trim()}" criada`);
+    emitirDados('despesas', nomeAutor(req));
+    res.json({ id });
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe uma categoria com esse nome.' });
+    res.status(500).json({ erro: String(e.message || e) });
+  }
+});
+
+/** PUT /api/despesas/categorias/:id { nome?, cor? } → renomeia/recolori. */
+app.put('/api/despesas/categorias/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM despesas_categorias WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Categoria não encontrada.' });
+  const antes = atual[0];
+  const { nome, cor } = req.body || {};
+  const novoNome = nome !== undefined ? String(nome).trim() : antes.nome;
+  if (!novoNome) return res.status(400).json({ erro: 'Nome da categoria é obrigatório.' });
+  const novaCor = cor !== undefined ? (corValida(cor) ? cor : antes.cor) : antes.cor;
+  try {
+    db.run('UPDATE despesas_categorias SET nome = ?, cor = ? WHERE id = ?', [novoNome, novaCor, id]);
+    const partes = [];
+    if (novoNome !== antes.nome) partes.push(`nome: "${antes.nome}" → "${novoNome}"`);
+    if (novaCor !== antes.cor) partes.push(`cor: ${antes.cor} → ${novaCor}`);
+    db.logAuditoria('despesa', 'editar', `Categoria ${partes.join('; ') || 'sem mudanças visíveis'}`);
+    emitirDados('despesas', nomeAutor(req));
+    res.json({ ok: true });
+  } catch (e) {
+    if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ erro: 'Já existe uma categoria com esse nome.' });
+    res.status(500).json({ erro: String(e.message || e) });
+  }
+});
+
+/** DELETE /api/despesas/categorias/:id → exclui categoria e seus lançamentos. */
+app.delete('/api/despesas/categorias/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM despesas_categorias WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Categoria não encontrada.' });
+  const nLanc = db.all('SELECT COUNT(*) AS n FROM despesas_lancamentos WHERE categoria_id = ?', [id])[0].n;
+  db.run('DELETE FROM despesas_lancamentos WHERE categoria_id = ?', [id]);
+  db.run('DELETE FROM despesas_categorias WHERE id = ?', [id]);
+  db.logAuditoria('despesa', 'excluir', `Categoria "${atual[0].nome}" excluída (${nLanc} lançamento(s) removido(s))`);
+  emitirDados('despesas', nomeAutor(req));
+  res.json({ ok: true, lancamentos_removidos: nLanc });
+});
+
+/** GET /api/despesas?mes=YYYY-MM&categoria_id= → lançamentos (mais recentes primeiro). */
+app.get('/api/despesas', (req, res) => {
+  const { mes, categoria_id } = req.query;
+  if (mes !== undefined && mes !== '' && !mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido (use YYYY-MM).' });
+  const cond = [];
+  const params = [];
+  if (mes) { cond.push('substr(l.data, 1, 7) = ?'); params.push(mes); }
+  if (categoria_id) { cond.push('l.categoria_id = ?'); params.push(Number(categoria_id)); }
+  const where = cond.length ? ` WHERE ${cond.join(' AND ')}` : '';
+  const rows = db.all(`
+    SELECT l.*, c.nome AS categoria_nome, c.cor AS categoria_cor
+    FROM despesas_lancamentos l
+    JOIN despesas_categorias c ON c.id = l.categoria_id${where}
+    ORDER BY l.data DESC, l.id DESC`, params);
+  res.json(rows);
+});
+
+/** GET /api/despesas/resumo?mes=YYYY-MM → totais do mês + comparação + por categoria. */
+app.get('/api/despesas/resumo', (req, res) => {
+  const { mes } = req.query;
+  if (!mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido (use YYYY-MM).' });
+  const mesAnt = mesAnteriorKey(mes);
+  const somaMes = (m) => db.all('SELECT COALESCE(SUM(valor), 0) AS s FROM despesas_lancamentos WHERE substr(data, 1, 7) = ?', [m])[0].s;
+  const total = somaMes(mes);
+  const totalAnterior = somaMes(mesAnt);
+  const fixoTotal = db.all('SELECT COALESCE(SUM(valor), 0) AS s FROM despesas_lancamentos WHERE substr(data, 1, 7) = ? AND fixo = 1', [mes])[0].s;
+  const porCategoria = db.all(`
+    SELECT c.id, c.nome, c.cor, COUNT(l.id) AS qtd, COALESCE(SUM(l.valor), 0) AS total
+    FROM despesas_categorias c
+    LEFT JOIN despesas_lancamentos l ON l.categoria_id = c.id AND substr(l.data, 1, 7) = ?
+    GROUP BY c.id, c.nome, c.cor
+    ORDER BY total DESC, c.nome COLLATE NOCASE`, [mes]);
+  res.json({
+    mes,
+    mes_anterior: mesAnt,
+    total,
+    total_anterior: totalAnterior,
+    fixo_total: fixoTotal,
+    variavel_total: total - fixoTotal,
+    categorias: porCategoria.map(c => ({ ...c, pct: total > 0 ? (c.total / total) * 100 : 0 })),
+  });
+});
+
+/** POST /api/despesas { valor, data, categoria_id, descricao, fixo } → novo lançamento. */
+app.post('/api/despesas', (req, res) => {
+  const { valor, data, categoria_id, descricao, fixo } = req.body || {};
+  const v = Number(valor);
+  if (!Number.isFinite(v) || v < 0) return res.status(400).json({ erro: 'Valor deve ser um número positivo.' });
+  if (!dataLancValida(data)) return res.status(400).json({ erro: 'Data inválida (use YYYY-MM-DD).' });
+  const cat = db.all('SELECT id, nome FROM despesas_categorias WHERE id = ?', [Number(categoria_id)]);
+  if (!cat.length) return res.status(404).json({ erro: 'Categoria não encontrada.' });
+  db.run('INSERT INTO despesas_lancamentos (valor, data, categoria_id, descricao, fixo, criado_em) VALUES (?, ?, ?, ?, ?, ?)',
+    [v, data, cat[0].id, String(descricao || '').trim(), fixo ? 1 : 0, db.nowIso()]);
+  const id = db.lastId();
+  db.logAuditoria('despesa', 'criar', `Lançamento R$ ${v} em ${data} — categoria "${cat[0].nome}"${fixo ? ' (fixo)' : ''}${descricao ? ` — ${String(descricao).trim()}` : ''}`);
+  emitirDados('despesas', nomeAutor(req));
+  res.json({ id });
+});
+
+/** PUT /api/despesas/:id → atualiza um lançamento (parcial). */
+app.put('/api/despesas/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM despesas_lancamentos WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Lançamento não encontrado.' });
+  const antes = atual[0];
+  const { valor, data, categoria_id, descricao, fixo } = req.body || {};
+  let novoValor = antes.valor, novaData = antes.data, novaCat = antes.categoria_id, novaDesc = antes.descricao, novoFixo = antes.fixo;
+  if (valor !== undefined) {
+    const v = Number(valor);
+    if (!Number.isFinite(v) || v < 0) return res.status(400).json({ erro: 'Valor deve ser um número positivo.' });
+    novoValor = v;
+  }
+  if (data !== undefined) {
+    if (!dataLancValida(data)) return res.status(400).json({ erro: 'Data inválida (use YYYY-MM-DD).' });
+    novaData = data;
+  }
+  if (categoria_id !== undefined) {
+    const cat = db.all('SELECT id, nome FROM despesas_categorias WHERE id = ?', [Number(categoria_id)]);
+    if (!cat.length) return res.status(404).json({ erro: 'Categoria não encontrada.' });
+    novaCat = cat[0].id;
+  }
+  if (descricao !== undefined) novaDesc = String(descricao).trim();
+  if (fixo !== undefined) novoFixo = fixo ? 1 : 0;
+  db.run('UPDATE despesas_lancamentos SET valor = ?, data = ?, categoria_id = ?, descricao = ?, fixo = ? WHERE id = ?',
+    [novoValor, novaData, novaCat, novaDesc, novoFixo, id]);
+  const partes = [];
+  if (novoValor !== antes.valor) partes.push(`valor: R$ ${antes.valor} → R$ ${novoValor}`);
+  if (novaData !== antes.data) partes.push(`data: ${antes.data} → ${novaData}`);
+  if (novaCat !== antes.categoria_id) partes.push('categoria alterada');
+  if (novaDesc !== antes.descricao) partes.push(`descrição: "${antes.descricao}" → "${novaDesc}"`);
+  if (novoFixo !== antes.fixo) partes.push(novoFixo ? 'marado como fixo' : 'marado como variável');
+  db.logAuditoria('despesa', 'editar', `Lançamento de ${antes.data}: ${partes.join('; ') || 'sem mudanças visíveis'}`);
+  emitirDados('despesas', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** DELETE /api/despesas/:id → remove um lançamento. */
+app.delete('/api/despesas/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const atual = db.all('SELECT * FROM despesas_lancamentos WHERE id = ?', [id]);
+  if (!atual.length) return res.status(404).json({ erro: 'Lançamento não encontrado.' });
+  db.run('DELETE FROM despesas_lancamentos WHERE id = ?', [id]);
+  db.logAuditoria('despesa', 'excluir', `Lançamento R$ ${atual[0].valor} de ${atual[0].data} removido`);
+  emitirDados('despesas', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -1263,8 +1461,10 @@ app.post('/api/admin/limpar', (req, res) => {
   db.run('DELETE FROM remedio_itens');
   db.run('DELETE FROM rotinas_remedio');
   db.run('DELETE FROM remedios');
+  db.run('DELETE FROM despesas_lancamentos');
+  db.run('DELETE FROM despesas_categorias');
   db.run('DELETE FROM auditoria');
-  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas', 'remedios', 'rotinas_remedio', 'remedio_itens')`);
+  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas', 'remedios', 'rotinas_remedio', 'remedio_itens', 'despesas_categorias', 'despesas_lancamentos')`);
   db.save();
   db.logAuditoria('sistema', 'limpar', 'Banco de dados limpo a pedido do usuário (todas as tabelas zeradas)');
   emitirDados('sistema', nomeAutor(req));
@@ -1722,6 +1922,101 @@ app.get('/api/exportar/remedios', (req, res) => {
     const txt = linhas.join('\r\n');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="remedios.txt"');
+    res.send(txt);
+  }
+});
+
+/**
+ * GET /api/exportar/despesas?formato=txt|pdf&mes=YYYY-MM (opcional)
+ * Relatório de despesas: resumo por categoria + lançamentos do período.
+ * Sem `mes`, exporta todos os lançamentos.
+ */
+app.get('/api/exportar/despesas', (req, res) => {
+  const { formato, mes } = req.query;
+  if (!['txt', 'pdf'].includes(formato)) return res.status(400).json({ erro: 'Formato deve ser txt ou pdf.' });
+  if (mes !== undefined && mes !== '' && !mesValido(mes)) return res.status(400).json({ erro: 'Mês inválido (use YYYY-MM).' });
+
+  const cond = [];
+  const params = [];
+  if (mes) { cond.push('substr(l.data, 1, 7) = ?'); params.push(mes); }
+  const where = cond.length ? ` WHERE ${cond.join(' AND ')}` : '';
+  const lancs = db.all(`
+    SELECT l.valor, l.data, l.descricao, l.fixo, c.nome AS categoria_nome
+    FROM despesas_lancamentos l
+    JOIN despesas_categorias c ON c.id = l.categoria_id${where}
+    ORDER BY l.data, c.nome COLLATE NOCASE`, params);
+
+  // Agregação por categoria (o dataset é pequeno; somar em JS é mais simples que mais um GROUP BY)
+  const porCat = new Map();
+  for (const l of lancs) {
+    const c = porCat.get(l.categoria_nome) || { qtd: 0, total: 0 };
+    c.qtd++; c.total += l.valor;
+    porCat.set(l.categoria_nome, c);
+  }
+  const cats = [...porCat.entries()].map(([nome, v]) => ({ nome, ...v })).sort((a, b) => b.total - a.total);
+  const totalGeral = lancs.reduce((s, l) => s + l.valor, 0);
+  const fmtBRL = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const fmtPct = (p) => `${p.toFixed(1).replace('.', ',')}%`;
+  const fmtDataBR = (iso) => `${String(iso).slice(8, 10)}/${String(iso).slice(5, 7)}/${String(iso).slice(0, 4)}`;
+  const geradoEm = new Date().toLocaleString('pt-BR');
+  const tituloPeriodo = mes ? rotuloMesExport(mes) : 'TODOS OS MESES';
+
+  if (formato === 'pdf') {
+    const { jsPDF } = require('jspdf');
+    const autoTable = require('jspdf-autotable').default;
+    const doc = new jsPDF();
+    let y = 14;
+    doc.setFontSize(16);
+    doc.text('Despesas', 14, y);
+    y += 8;
+    doc.setFontSize(10);
+    doc.text(`Período: ${tituloPeriodo}   |   Gerado em: ${geradoEm}`, 14, y);
+    y += 7;
+
+    autoTable(doc, {
+      startY: y,
+      head: [['Categoria', 'Lançamentos', 'Total', '% do total']],
+      body: cats.map(c => [c.nome, c.qtd, fmtBRL(c.total), fmtPct(totalGeral > 0 ? (c.total / totalGeral) * 100 : 0)]),
+      foot: cats.length ? [['TOTAL', lancs.length, fmtBRL(totalGeral), '100,0%']] : undefined,
+      styles: { fontSize: 9 },
+    });
+
+    autoTable(doc, {
+      startY: doc.lastAutoTable.finalY + 8,
+      head: [['Data', 'Categoria', 'Descrição', 'Tipo', 'Valor']],
+      body: lancs.map(l => [fmtDataBR(l.data), l.categoria_nome, l.descricao || '—', l.fixo ? 'Fixo' : 'Variável', fmtBRL(l.valor)]),
+      styles: { fontSize: 9 },
+    });
+
+    const buf = doc.output('arraybuffer');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="despesas${mes ? '-' + mes : ''}.pdf"`);
+    res.send(Buffer.from(buf));
+  } else {
+    const linhas = [];
+    linhas.push('='.repeat(70));
+    linhas.push(`DESPESAS — ${tituloPeriodo}`);
+    linhas.push(`Gerado em: ${geradoEm}`);
+    linhas.push('='.repeat(70));
+    linhas.push('');
+    linhas.push('RESUMO POR CATEGORIA');
+    linhas.push('-'.repeat(70));
+    if (!cats.length) linhas.push('(nenhum lançamento no período)');
+    for (const c of cats) {
+      const pct = totalGeral > 0 ? (c.total / totalGeral) * 100 : 0;
+      linhas.push(`${c.nome} — ${fmtBRL(c.total)} (${c.qtd} lançamento(s), ${fmtPct(pct)})`);
+    }
+    if (cats.length) linhas.push(`${'TOTAL'.padEnd(20)} — ${fmtBRL(totalGeral)}`);
+    linhas.push('');
+    linhas.push('LANÇAMENTOS');
+    linhas.push('-'.repeat(70));
+    if (!lancs.length) linhas.push('(nenhum lançamento no período)');
+    for (const l of lancs) {
+      linhas.push(`${fmtDataBR(l.data)} — ${l.categoria_nome} — ${fmtBRL(l.valor)}${l.fixo ? ' [fixo]' : ''}${l.descricao ? ` — ${l.descricao}` : ''}`);
+    }
+    const txt = linhas.join('\r\n');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="despesas${mes ? '-' + mes : ''}.txt"`);
     res.send(txt);
   }
 });
