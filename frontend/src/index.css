@@ -1,0 +1,194 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tokens do preset shadcn b2qLPNmGg (os mesmos do frontend anterior). */
+:root {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.141 0.005 285.823);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.141 0.005 285.823);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.141 0.005 285.823);
+  --primary: oklch(0.525 0.223 3.958);
+  --primary-foreground: oklch(0.971 0.014 343.198);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.967 0.001 286.375);
+  --muted-foreground: oklch(0.552 0.016 285.938);
+  --accent: oklch(0.967 0.001 286.375);
+  --accent-foreground: oklch(0.21 0.006 285.885);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.92 0.004 286.32);
+  --input: oklch(0.92 0.004 286.32);
+  --ring: oklch(0.705 0.015 286.067);
+  --chart-1: oklch(0.871 0.15 154.449);
+  --chart-2: oklch(0.723 0.219 149.579);
+  --chart-3: oklch(0.627 0.194 149.214);
+  --chart-4: oklch(0.527 0.154 150.069);
+  --chart-5: oklch(0.448 0.119 151.328);
+  --radius: 0.625rem;
+  --amber: #b7791f;
+  --hoje: #ffae00;
+  --blue: #3b82f6;
+  --blue-soft: #eaf2fe;
+  --purple: #8b5cf6;
+  --purple-soft: #f1ecfe;
+  --gray-soft: #e8e9ee;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.141 0.005 285.823);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.21 0.006 285.885);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.21 0.006 285.885);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.459 0.187 3.815);
+  --primary-foreground: oklch(0.971 0.014 343.198);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.274 0.006 286.033);
+  --muted-foreground: oklch(0.705 0.015 286.067);
+  --accent: oklch(0.274 0.006 286.033);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.552 0.016 285.938);
+  --amber: #e0a83c;
+  --hoje: #ffae00;
+  --blue: #5ea3f7;
+  --blue-soft: #16273f;
+  --purple: #a78bfa;
+  --purple-soft: #251f3d;
+  --gray-soft: #26262e;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-amber-brand: var(--amber);
+  --color-hoje: var(--hoje);
+  --color-brand-blue: var(--blue);
+  --color-brand-blue-soft: var(--blue-soft);
+  --color-brand-purple: var(--purple);
+  --color-brand-purple-soft: var(--purple-soft);
+  --color-gray-soft: var(--gray-soft);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+body {
+  @apply bg-background text-foreground font-sans antialiased;
+  font-size: 15px;
+}
+
+/* Seleção de texto e barras de rolagem discretas, combinando com o tema */
+::selection {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--ring);
+  background-clip: padding-box;
+}
+
+/* Linhas de tabela ganham leve destaque ao passar o mouse (dispositivos com hover) */
+@media (hover: hover) {
+  tbody tr {
+    transition: background-color 0.12s ease;
+  }
+  tbody tr:hover {
+    background-color: color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+}
+
+/* Cabeçalho fixo em tabelas dentro de caixa com rolagem própria */
+.tbl-sticky thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+}
+
+/* Celular: botão principal de formulário ocupa a linha toda (alvo fácil de tocar) */
+@media (max-width: 639px) {
+  form button[type="submit"] {
+    width: 100%;
+  }
+}
+
+/* Esconde a barra de rolagem mantendo o scroll (abas/barras horizontais no celular) */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.ic {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.125em;
+}
+
+/* cmdk (paleta Ctrl+K): estilos mínimos dos atributos data-* da lib */
+[cmdk-root] {
+  @apply flex w-full flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-xl outline-none;
+}
+[cmdk-input] {
+  @apply h-12 w-full border-b border-border bg-transparent px-4 text-[15px] outline-none placeholder:text-muted-foreground;
+}
+[cmdk-list] {
+  @apply max-h-[320px] overflow-y-auto p-1.5;
+}
+[cmdk-group-heading] {
+  @apply px-2 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+}
+[cmdk-item] {
+  @apply flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm select-none aria-selected:bg-accent aria-selected:text-accent-foreground;
+}
+[cmdk-empty] {
+  @apply px-4 py-6 text-center text-sm text-muted-foreground;
+}
