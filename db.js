@@ -146,6 +146,57 @@ CREATE TABLE IF NOT EXISTS despesas_lancamentos (
 
 CREATE INDEX IF NOT EXISTS idx_desp_lanc_data ON despesas_lancamentos(data);
 CREATE INDEX IF NOT EXISTS idx_desp_lanc_cat ON despesas_lancamentos(categoria_id);
+
+-- Resumo do turno: a profissional escreve como foi o plantão (1 por turno).
+-- O admin é somente leitura; a observação interna do admin fica em
+-- turno_obs_admin (invisível para a profissional).
+CREATE TABLE IF NOT EXISTS resumos (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  prof_id       INTEGER NOT NULL REFERENCES profissionais(id) ON DELETE CASCADE,
+  data          TEXT NOT NULL,             -- YYYY-MM-DD
+  turno         INTEGER NOT NULL,           -- 1 (7h–19h) | 2 (19h–7h)
+  titulo        TEXT NOT NULL DEFAULT '',
+  texto         TEXT NOT NULL DEFAULT '',
+  criado_em     TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL,
+  lido_em       TEXT,                       -- quando o admin leu pela última vez
+  lido_por      TEXT NOT NULL DEFAULT '',
+  UNIQUE(prof_id, data, turno)
+);
+
+-- Anexos (fotos/vídeos) dos resumos: o arquivo fica em disco (uploads/),
+-- a linha guarda nome original, caminho e tamanho.
+CREATE TABLE IF NOT EXISTS resumos_anexos (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  resumo_id     INTEGER NOT NULL REFERENCES resumos(id) ON DELETE CASCADE,
+  nome_original TEXT NOT NULL,
+  tipo          TEXT NOT NULL,               -- imagem | video
+  caminho       TEXT NOT NULL,               -- caminho absoluto no disco
+  mime          TEXT NOT NULL DEFAULT '',
+  tamanho       INTEGER NOT NULL DEFAULT 0,
+  criado_em     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resumos_prof ON resumos(prof_id);
+CREATE INDEX IF NOT EXISTS idx_resumos_anexos ON resumos_anexos(resumo_id);
+
+-- Observações internas por turno, só administradores veem (anotação de
+-- conferência/pendência sobre o turno de cada profissional).
+CREATE TABLE IF NOT EXISTS turno_obs_admin (
+  prof_id INTEGER NOT NULL REFERENCES profissionais(id) ON DELETE CASCADE,
+  data    TEXT NOT NULL,
+  turno   INTEGER NOT NULL,
+  texto   TEXT NOT NULL DEFAULT '',
+  por     TEXT NOT NULL DEFAULT '',
+  em      TEXT,
+  PRIMARY KEY (prof_id, data, turno)
+);
+
+-- Configurações do app (chave → valor em texto), ex.: mostrarApenasAtualEmDiante.
+CREATE TABLE IF NOT EXISTS configuracoes (
+  chave TEXT PRIMARY KEY,
+  valor TEXT NOT NULL
+);
 `;
 
 async function init() {
@@ -157,8 +208,48 @@ async function init() {
   } else {
     db = new SQL.Database();
   }
+  limparTabelasAntigas();
   db.run(SCHEMA);
   migrarContasPapel();
+  migrarContasProfissional();
+  save(); // persiste o schema novo/migrado mesmo sem escrita posterior
+}
+
+/**
+ * Limpeza de bancos de rascunhos antigos: iterações anteriores criaram
+ * `resumos_turno`/`resumo_anexos` (nomes que o código atual não usa mais)
+ * e um `turno_obs_admin` com colunas diferentes (atualizado_por/atualizado_em).
+ * Como CREATE TABLE IF NOT EXISTS NÃO substitui tabela existente, o turno_obs_admin
+ * velho quebraria as consultas novas. Aqui elas são removidas (só quando vazias);
+ * o SCHEMA abaixo recria as tabelas com o formato atual.
+ */
+function limparTabelasAntigas() {
+  const cols = all('PRAGMA table_info(turno_obs_admin)');
+  if (cols.length > 0 && cols.some((c) => c.name === 'atualizado_por')) {
+    const n = all('SELECT COUNT(*) AS n FROM turno_obs_admin')[0].n;
+    if (n === 0) run('DROP TABLE turno_obs_admin');
+    else console.warn(`[db] turno_obs_admin antigo tem ${n} linhas; preservada (confira o schema).`);
+  }
+  for (const t of ['resumos_turno', 'resumo_anexos']) {
+    const existe = all("SELECT name FROM sqlite_master WHERE type='table' AND name = ?", [t]);
+    if (existe.length === 0) continue;
+    const n = all(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
+    if (n === 0) run(`DROP TABLE ${t}`);
+    else console.warn(`[db] tabela antiga ${t} tem ${n} linhas; preservada (não é usada pelo código atual).`);
+  }
+}
+
+/**
+ * Migração de bancos antigos: a coluna `profissional_id` em contas não existia
+ * antes. É o vínculo entre a conta de acesso e o cadastro de profissional —
+ * conta vinculada enxerga a escala/resumos como se fosse aquela profissional.
+ * Sem cláusula REFERENCES no ALTER: o SQLite não aceita adicionar coluna com
+ * FK com foreign_keys ativado; a integridade do vínculo é verificada nas rotas.
+ */
+function migrarContasProfissional() {
+  const cols = all('PRAGMA table_info(contas)');
+  if (cols.some((c) => c.name === 'profissional_id')) return;
+  run('ALTER TABLE contas ADD COLUMN profissional_id INTEGER');
 }
 
 /**

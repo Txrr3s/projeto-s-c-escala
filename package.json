@@ -12,6 +12,7 @@
     "express": "^4.21.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
+    "multer": "^2.5.0",
     "sql.js": "^1.13.0"
   },
   "license": "MIT"

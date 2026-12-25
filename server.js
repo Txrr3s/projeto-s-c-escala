@@ -6,8 +6,10 @@
  */
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
+const multer = require('multer');
 const db = require('./db');
 
 const app = express();
@@ -48,7 +50,7 @@ const emailValido = (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').tri
 
 // ---------- Sessões (em memória; reiniciar o servidor exige login de novo) ----------
 
-const sessoes = new Map(); // token -> { id, nome, email, papel }
+const sessoes = new Map(); // token -> { id, nome, email, papel, profissional_id, desde }
 
 function parseCookies(req) {
   const saida = {};
@@ -61,7 +63,14 @@ function parseCookies(req) {
 
 function abrirSessao(res, conta) {
   const token = crypto.randomBytes(24).toString('hex');
-  sessoes.set(token, { id: conta.id, nome: conta.nome, email: conta.email, papel: conta.papel || 'admin' });
+  sessoes.set(token, {
+    id: conta.id,
+    nome: conta.nome,
+    email: conta.email,
+    papel: conta.papel || 'admin',
+    profissional_id: conta.profissional_id || null,
+    desde: Date.now(),
+  });
   res.setHeader('Set-Cookie', `sc_sess=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000`);
 }
 
@@ -77,6 +86,16 @@ function usuarioDaReq(req) {
 }
 
 const nomeAutor = (req) => (usuarioDaReq(req) || {}).nome || 'sistema';
+
+/** Atualiza os campos da sessão de uma conta (ex.: papel/vínculo mudaram no meio do uso). */
+function atualizarSessoesConta(contaId, campos) {
+  for (const s of sessoes.values()) if (s.id === contaId) Object.assign(s, campos);
+}
+
+/** Derruba na hora todas as sessões de uma conta (bloqueio/reset de senha). */
+function derrubarSessoesConta(contaId) {
+  for (const [token, s] of [...sessoes.entries()]) if (s.id === contaId) sessoes.delete(token);
+}
 
 // ---------- Sincronização ao vivo (Server-Sent Events) ----------
 
@@ -118,13 +137,24 @@ app.post('/api/auth/login', (req, res) => {
   if (conta.status === 'rejeitada') {
     return res.status(403).json({ erro: 'Seu pedido de acesso foi recusado. Fale com o responsável pelo app.' });
   }
+  if (conta.status === 'bloqueada') {
+    return res.status(403).json({ erro: 'Esta conta foi bloqueada. Fale com o responsável pelo app para reativá-la.' });
+  }
   let primeiraAcesso = false;
   if (conta.primeiro_acesso) {
     db.run('UPDATE contas SET primeiro_acesso = 0 WHERE id = ?', [conta.id]);
     primeiraAcesso = true;
   }
   abrirSessao(res, conta);
-  res.json({ id: conta.id, nome: conta.nome, email: conta.email, papel: conta.papel || 'admin', primeiraAcesso });
+  res.json({
+    id: conta.id,
+    nome: conta.nome,
+    email: conta.email,
+    papel: conta.papel || 'admin',
+    profissional_id: conta.profissional_id || null,
+    profissional_nome: nomeProfissional(conta.profissional_id),
+    primeiraAcesso,
+  });
 });
 
 app.post('/api/auth/pedido', (req, res) => {
@@ -181,13 +211,25 @@ function qtdAdminsAtivos() {
   return db.all("SELECT COUNT(*) AS n FROM contas WHERE status = 'ativa' AND papel = 'admin'")[0].n;
 }
 
+/** Nome do profissional vinculado a uma conta (null se não houver vínculo). */
+function nomeProfissional(id) {
+  if (!id) return null;
+  const r = db.all('SELECT nome FROM profissionais WHERE id = ?', [Number(id)]);
+  return r.length ? r[0].nome : null;
+}
+
 // Prefixos inteiros que só o admin acessa (qualquer método).
 app.use(['/api/remedios', '/api/importar', '/api/pagamentos', '/api/financeiro', '/api/pendencias', '/api/grafico', '/api/auditoria', '/api/admin', '/api/exportar', '/api/despesas'], soAdmin);
 
 app.get('/api/auth/eu', (req, res) => {
   const usuario = usuarioDaReq(req);
   const pendentes = db.all('SELECT COUNT(*) AS n FROM contas WHERE status = \'pendente\'')[0].n;
-  res.json({ ...usuario, pedidosPendentes: pendentes });
+  res.json({
+    ...usuario,
+    profissional_id: usuario.profissional_id || null,
+    profissional_nome: nomeProfissional(usuario.profissional_id),
+    pedidosPendentes: pendentes,
+  });
 });
 
 app.post('/api/auth/sair', (req, res) => {
@@ -247,7 +289,7 @@ app.post('/api/auth/pedidos/:id/rejeitar', soAdmin, (req, res) => {
 /** GET /api/auth/contas → todas as contas (só admin). Usada pela aba Cadastro. */
 app.get('/api/auth/contas', soAdmin, (req, res) => {
   const rows = db.all(
-    'SELECT id, nome, email, status, papel, primeiro_acesso, criado_em, aprovado_por, aprovado_em FROM contas ORDER BY status ASC, nome COLLATE NOCASE'
+    'SELECT id, nome, email, status, papel, profissional_id, primeiro_acesso, criado_em, aprovado_por, aprovado_em FROM contas ORDER BY status ASC, nome COLLATE NOCASE'
   );
   res.json(rows);
 });
@@ -271,6 +313,86 @@ app.put('/api/auth/contas/:id/papel', soAdmin, (req, res) => {
   for (const s of sessoes.values()) if (s.id === id) s.papel = papel;
   db.logAuditoria('conta', 'editar', `Papel de ${contas[0].nome} (${contas[0].email}): ${antes} → ${papel}, por ${usuario.nome}`);
   emitirDados('contas', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** POST /api/auth/contas → admin cria uma conta JÁ ATIVA (sem pedido), com papel e vínculo opcionais. */
+app.post('/api/auth/contas', soAdmin, (req, res) => {
+  const { nome, email, senha, papel, profissional_id } = req.body || {};
+  if (!nome || !String(nome).trim()) return res.status(400).json({ erro: 'Informe o nome.' });
+  if (!emailValido(email)) return res.status(400).json({ erro: 'E-mail inválido.' });
+  if (!senha || String(senha).length < 4) return res.status(400).json({ erro: 'A senha deve ter ao menos 4 caracteres.' });
+  if (!PAPEIS.includes(papel)) return res.status(400).json({ erro: 'Papel inválido (use "admin" ou "profissional").' });
+  const emailNorm = String(email).trim();
+  if (db.all('SELECT id FROM contas WHERE email = ?', [emailNorm]).length) {
+    return res.status(409).json({ erro: 'Já existe uma conta com esse e-mail.' });
+  }
+  let pid = null;
+  if (profissional_id !== null && profissional_id !== undefined && profissional_id !== '') {
+    pid = Number(profissional_id);
+    if (!db.all('SELECT id FROM profissionais WHERE id = ?', [pid]).length) {
+      return res.status(404).json({ erro: 'Profissional não encontrado.' });
+    }
+  }
+  const salt = gerarSalt();
+  db.run(
+    'INSERT INTO contas (nome, email, senha_hash, salt, status, papel, profissional_id, primeiro_acesso, criado_em) VALUES (?, ?, ?, ?, \'ativa\', ?, ?, 1, ?)',
+    [String(nome).trim(), emailNorm, hashSenha(senha, salt), salt, papel, pid, db.nowIso()]
+  );
+  db.logAuditoria('conta', 'criar', `Conta criada pelo admin: ${nome} (${emailNorm})${pid ? ` — vinculada ao profissional #${pid}` : ''}`);
+  emitirDados('contas', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** PUT /api/auth/contas/:id/profissional → vincula (ou desvincula) a conta a um cadastro de profissional. */
+app.put('/api/auth/contas/:id/profissional', soAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const { profissional_id } = req.body || {};
+  const contas = db.all('SELECT id, nome, email FROM contas WHERE id = ?', [id]);
+  if (!contas.length) return res.status(404).json({ erro: 'Conta não encontrada.' });
+  let pid = null;
+  if (profissional_id !== null && profissional_id !== undefined && profissional_id !== '') {
+    pid = Number(profissional_id);
+    if (!db.all('SELECT id FROM profissionais WHERE id = ?', [pid]).length) {
+      return res.status(404).json({ erro: 'Profissional não encontrado.' });
+    }
+  }
+  db.run('UPDATE contas SET profissional_id = ? WHERE id = ?', [pid, id]);
+  atualizarSessoesConta(id, { profissional_id: pid });
+  db.logAuditoria('conta', 'editar', pid
+    ? `Conta ${contas[0].nome} (${contas[0].email}) vinculada ao profissional #${pid}, por ${nomeAutor(req)}`
+    : `Vínculo profissional removido da conta ${contas[0].nome} (${contas[0].email}), por ${nomeAutor(req)}`);
+  emitirDados('contas', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** POST /api/auth/contas/:id/status → bloquear/reativar conta (bloqueada cai na hora). */
+app.post('/api/auth/contas/:id/status', soAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const { status } = req.body || {};
+  if (!['ativa', 'bloqueada'].includes(status)) return res.status(400).json({ erro: 'Status inválido (use "ativa" ou "bloqueada").' });
+  const contas = db.all('SELECT id, nome, email, status FROM contas WHERE id = ?', [id]);
+  if (!contas.length) return res.status(404).json({ erro: 'Conta não encontrada.' });
+  if (contas[0].status === status) return res.json({ ok: true });
+  db.run('UPDATE contas SET status = ? WHERE id = ?', [status, id]);
+  if (status === 'bloqueada') derrubarSessoesConta(id);
+  db.logAuditoria('conta', 'editar', `Conta ${status === 'bloqueada' ? 'bloqueada' : 'reativada'}: ${contas[0].nome} (${contas[0].email}), por ${nomeAutor(req)}`);
+  emitirDados('contas', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** POST /api/auth/contas/:id/resetar-senha → admin define nova senha e derruba as sessões da conta. */
+app.post('/api/auth/contas/:id/resetar-senha', soAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const { novaSenha } = req.body || {};
+  if (!novaSenha || String(novaSenha).length < 4) return res.status(400).json({ erro: 'A nova senha deve ter ao menos 4 caracteres.' });
+  const contas = db.all('SELECT id, nome, email FROM contas WHERE id = ?', [id]);
+  if (!contas.length) return res.status(404).json({ erro: 'Conta não encontrada.' });
+  const salt = gerarSalt();
+  db.run('UPDATE contas SET senha_hash = ?, salt = ? WHERE id = ?', [hashSenha(novaSenha, salt), salt, id]);
+  derrubarSessoesConta(id);
+  db.logAuditoria('conta', 'editar', `Senha de ${contas[0].nome} (${contas[0].email}) resetada por ${nomeAutor(req)}`);
+  emitirDados('contas', nomeAutor(req));
   res.json({ ok: true });
 });
 
@@ -535,6 +657,50 @@ app.delete('/api/folgas/:id', soAdmin, (req, res) => {
   db.run('DELETE FROM folgas WHERE id = ?', [Number(req.params.id)]);
   db.logAuditoria('profissional', 'editar', `Folga removida de ${row[0].nome}: ${row[0].data}`);
   emitirDados('folgas', nomeAutor(req));
+  res.json({ ok: true });
+});
+
+/** POST /api/folgas/minhas { data } → a profissional marca o próprio dia de folga ("Não posso"). */
+app.post('/api/folgas/minhas', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  if (!usuario || !usuario.profissional_id) {
+    return res.status(400).json({ erro: 'Sua conta não está vinculada a um cadastro de profissional, então não há folga a marcar.' });
+  }
+  const { data } = req.body || {};
+  if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return res.status(400).json({ erro: 'Data inválida (use YYYY-MM-DD).' });
+  const dup = db.all('SELECT id FROM folgas WHERE prof_id = ? AND data = ?', [usuario.profissional_id, data]);
+  if (dup.length) return res.status(409).json({ erro: 'Você já marcou folga nesse dia.' });
+  // Se estava escalada nesse dia, sai do turno (o admin pode escalar outra pessoa no lugar).
+  const escalada = db.all('SELECT id, prof_t1, prof_t2 FROM escala WHERE data = ?', [data]);
+  let removeuDaEscala = false;
+  if (escalada.length && (escalada[0].prof_t1 === usuario.profissional_id || escalada[0].prof_t2 === usuario.profissional_id)) {
+    db.run('UPDATE escala SET prof_t1 = NULL, prof_t2 = NULL WHERE id = ?', [escalada[0].id]);
+    removeuDaEscala = true;
+  }
+  db.run('INSERT INTO folgas (prof_id, data, criado_em) VALUES (?, ?, ?)', [usuario.profissional_id, data, db.nowIso()]);
+  db.logAuditoria('profissional', 'editar', `${usuario.nome} marcou a própria folga: ${data}${removeuDaEscala ? ' (saiu do turno do dia)' : ''}`);
+  emitirDados('folgas', usuario.nome);
+  if (removeuDaEscala) emitirDados('escala', usuario.nome);
+  res.json({ ok: true, removeuDaEscala });
+});
+
+/** DELETE /api/folgas/minhas/:id → a profissional desmarca o próprio dia de folga. */
+app.delete('/api/folgas/minhas/:id', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  if (!usuario || !usuario.profissional_id) {
+    return res.status(400).json({ erro: 'Sua conta não está vinculada a um cadastro de profissional.' });
+  }
+  const row = db.all(
+    'SELECT f.prof_id, f.data FROM folgas f WHERE f.id = ?',
+    [Number(req.params.id)]
+  );
+  if (!row.length) return res.status(404).json({ erro: 'Folga não encontrada.' });
+  if (row[0].prof_id !== usuario.profissional_id) {
+    return res.status(403).json({ erro: 'Você só pode desmarcar as próprias folgas.' });
+  }
+  db.run('DELETE FROM folgas WHERE id = ?', [Number(req.params.id)]);
+  db.logAuditoria('profissional', 'editar', `${usuario.nome} desmarcou a própria folga: ${row[0].data}`);
+  emitirDados('folgas', usuario.nome);
   res.json({ ok: true });
 });
 
@@ -1452,23 +1618,409 @@ app.get('/api/pendencias', (req, res) => {
   res.json({ semana_atual: segAtualIso, pendencias });
 });
 
-/** POST /api/admin/limpar → apaga TODOS os dados (profissionais, escala, pagamentos, auditoria). */
+/** POST /api/admin/limpar → apaga TODOS os dados (profissionais, escala, pagamentos, resumos, auditoria). */
 app.post('/api/admin/limpar', (req, res) => {
   db.run('DELETE FROM pagamentos');
   db.run('DELETE FROM escala');
   db.run('DELETE FROM folgas');
+  // Resumos/anexos/obs caem em cascata ao apagar os profissionais (FK ON DELETE CASCADE),
+  // mas apagamos primeiro para também remover os arquivos de disco.
+  const anexos = db.all('SELECT caminho FROM resumos_anexos');
+  db.run('DELETE FROM resumos_anexos');
+  db.run('DELETE FROM resumos');
+  db.run('DELETE FROM turno_obs_admin');
   db.run('DELETE FROM profissionais');
+  db.run('UPDATE contas SET profissional_id = NULL'); // vínculos órfãos são desfeitos
   db.run('DELETE FROM remedio_itens');
   db.run('DELETE FROM rotinas_remedio');
   db.run('DELETE FROM remedios');
   db.run('DELETE FROM despesas_lancamentos');
   db.run('DELETE FROM despesas_categorias');
   db.run('DELETE FROM auditoria');
-  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas', 'remedios', 'rotinas_remedio', 'remedio_itens', 'despesas_categorias', 'despesas_lancamentos')`);
+  db.run(`DELETE FROM sqlite_sequence WHERE name IN ('profissionais', 'escala', 'pagamentos', 'auditoria', 'folgas', 'remedios', 'rotinas_remedio', 'remedio_itens', 'despesas_categorias', 'despesas_lancamentos', 'resumos', 'resumos_anexos')`);
+  for (const a of anexos) removerArquivo(a.caminho);
   db.save();
   db.logAuditoria('sistema', 'limpar', 'Banco de dados limpo a pedido do usuário (todas as tabelas zeradas)');
   emitirDados('sistema', nomeAutor(req));
   res.json({ ok: true });
+});
+
+// ---------- Resumo do turno (escrita só pela profissional; admin é somente leitura) ----------
+// A conta de acesso vinculada a um cadastro de profissional (contas.profissional_id)
+// escreve o resumo dos próprios turnos. O admin só lê, marca como lido e deixa
+// observações internas (turno_obs_admin), invisíveis para a profissional.
+
+const UPLOADS_DIR = process.env.SC_UPLOADS_PATH || path.join(__dirname, 'uploads');
+const RESUMOS_DIR = path.join(UPLOADS_DIR, 'resumos');
+fs.mkdirSync(RESUMOS_DIR, { recursive: true });
+
+const uploadAnexos = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, RESUMOS_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 12);
+      cb(null, `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`);
+    },
+  }),
+  limits: { fileSize: 200 * 1024 * 1024, files: 10 },
+  fileFilter: (req, file, cb) => {
+    const ehMidia = /^(image|video)\//.test(file.mimetype || '') ||
+      /\.(jpe?g|png|webp|gif|mp4|webm|mov|3gp)$/i.test(file.originalname || '');
+    if (ehMidia) cb(null, true);
+    else cb(new Error('Só são aceitos arquivos de imagem ou vídeo.'));
+  },
+}).array('anexos', 10);
+
+function anexosErro(err, res) {
+  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ erro: 'Arquivo passa do limite de 200 MB.' });
+  if (err && err.code === 'LIMIT_FILE_COUNT') return res.status(400).json({ erro: 'Máximo de 10 arquivos por envio.' });
+  return res.status(400).json({ erro: (err && err.message) || 'Erro ao enviar os anexos.' });
+}
+
+function tipoDoAnexo(file) {
+  if (/^video\//.test(file.mimetype || '')) return 'video';
+  return /\.(mp4|webm|mov|3gp)$/i.test(file.originalname || '') ? 'video' : 'imagem';
+}
+
+function salvarArquivosAnexo(files, resumoId) {
+  for (const f of files || []) {
+    db.run(
+      'INSERT INTO resumos_anexos (resumo_id, nome_original, tipo, caminho, mime, tamanho, criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [resumoId, f.originalname, tipoDoAnexo(f), f.path, f.mimetype || '', f.size || 0, db.nowIso()]
+    );
+  }
+}
+
+function removerArquivo(caminho) {
+  try { fs.unlinkSync(caminho); } catch { /* arquivo pode já ter sumido */ }
+}
+
+function anexosDoResumo(resumoId) {
+  return db.all('SELECT id, nome_original, tipo, mime, tamanho FROM resumos_anexos WHERE resumo_id = ? ORDER BY id', [resumoId])
+    .map((a) => ({ ...a, url: `/api/resumos/anexos/${a.id}/arquivo` }));
+}
+
+function resumoCompletos(rows) {
+  return rows.map((r) => ({ ...r, anexos: anexosDoResumo(r.id) }));
+}
+
+/** Conta profissional? Só ela escreve resumos — e sempre dos próprios turnos. */
+function donoDoResumo(req, res) {
+  const usuario = usuarioDaReq(req);
+  if (usuario.papel === 'admin') {
+    res.status(403).json({ erro: 'Somente leitura: o admin não escreve resumos de turno.' });
+    return null;
+  }
+  if (!usuario.profissional_id) {
+    res.status(400).json({ erro: 'Sua conta não está vinculada a um cadastro de profissional.' });
+    return null;
+  }
+  return usuario;
+}
+
+/** GET /api/resumos/meus-turnos?prof_id= → turnos já começados da pessoa (últimos 6 meses). */
+app.get('/api/resumos/meus-turnos', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const ehAdmin = usuario.papel === 'admin';
+  let profId = Number(req.query.prof_id);
+  if (!ehAdmin) profId = usuario.profissional_id; // profissional só enxerga os próprios turnos
+  if (!profId || !db.all('SELECT id FROM profissionais WHERE id = ?', [profId]).length) {
+    return res.status(400).json({ erro: 'Profissional inválido.' });
+  }
+  const hoje = fmtData(new Date());
+  const agora = Date.now();
+  const seisMesesAtras = fmtData(new Date(agora - 183 * 24 * 3600 * 1000));
+  const linhas = db.all('SELECT data, prof_t1, prof_t2 FROM escala WHERE data >= ? ORDER BY data DESC', [seisMesesAtras]);
+  const resumosPorChave = new Map(
+    db.all('SELECT id, data, turno, titulo, atualizado_em, lido_em FROM resumos WHERE prof_id = ?', [profId])
+      .map((r) => [`${r.data}|${r.turno}`, r])
+  );
+  const obsPorChave = new Map();
+  if (ehAdmin) {
+    for (const o of db.all('SELECT data, turno, texto, por, em FROM turno_obs_admin WHERE prof_id = ?', [profId])) {
+      obsPorChave.set(`${o.data}|${o.turno}`, o);
+    }
+  }
+  const turnos = [];
+  for (const linha of linhas) {
+    for (const turno of [1, 2]) {
+      const profDoTurno = turno === 1 ? linha.prof_t1 : linha.prof_t2;
+      if (profDoTurno !== profId) continue;
+      // O turno "já aconteceu/está acontecendo" a partir do início: T1 às 7h, T2 às 19h.
+      const inicio = new Date(`${linha.data}T${turno === 1 ? '07:00:00' : '19:00:00'}`).getTime();
+      if (inicio > agora) continue;
+      const r = resumosPorChave.get(`${linha.data}|${turno}`);
+      const o = obsPorChave.get(`${linha.data}|${turno}`);
+      const t = {
+        data: linha.data,
+        turno,
+        horario: turno === 1 ? '7h–19h' : '19h–7h',
+        ehHoje: linha.data === hoje,
+        ehAtual: agora < inicio + 12 * 3600 * 1000,
+        nao_lido: !!(r && (!r.lido_em || r.atualizado_em > r.lido_em)),
+        resumo_id: r ? r.id : null,
+        resumo_titulo: r ? (r.titulo || '') : null,
+      };
+      if (ehAdmin && o) {
+        t.obs_admin = o.texto;
+        t.obs_admin_por = o.por;
+        t.obs_admin_em = o.em;
+      }
+      turnos.push(t);
+    }
+  }
+  res.json({ hoje, turnos });
+});
+
+/** GET /api/resumos?prof_id= → histórico de resumos da pessoa (mais recentes primeiro). */
+app.get('/api/resumos', (req, res) => {
+  const usuario = usuarioDaReq(req);
+  let profId = Number(req.query.prof_id);
+  if (usuario.papel !== 'admin') profId = usuario.profissional_id;
+  if (!profId || !db.all('SELECT id FROM profissionais WHERE id = ?', [profId]).length) {
+    return res.status(400).json({ erro: 'Profissional inválido.' });
+  }
+  const rows = db.all(
+    'SELECT id, prof_id, data, turno, titulo, texto, criado_em, atualizado_em, lido_em, lido_por FROM resumos WHERE prof_id = ? ORDER BY data DESC, turno DESC',
+    [profId]
+  );
+  res.json(rows.map((r) => ({ ...r, nao_lido: !r.lido_em || r.atualizado_em > r.lido_em, anexos: anexosDoResumo(r.id) })));
+});
+
+/** POST /api/resumos (multipart: data, turno, prof_id, titulo, texto, anexos[]) → cria o resumo do turno. */
+app.post('/api/resumos', (req, res) => {
+  const usuario = donoDoResumo(req, res);
+  if (!usuario) return;
+  uploadAnexos(req, res, (err) => {
+    if (err) {
+      for (const f of req.files || []) removerArquivo(f.path);
+      return anexosErro(err, res);
+    }
+    try {
+      const body = req.body || {};
+      const data = String(body.data || '');
+      const turno = Number(body.turno);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return res.status(400).json({ erro: 'Data inválida (use YYYY-MM-DD).' });
+      if (![1, 2].includes(turno)) return res.status(400).json({ erro: 'Turno inválido (1 ou 2).' });
+      const profId = usuario.profissional_id; // sempre o próprio — o prof_id do corpo não vale
+      if (db.all('SELECT id FROM resumos WHERE prof_id = ? AND data = ? AND turno = ?', [profId, data, turno]).length) {
+        return res.status(409).json({ erro: 'Já existe resumo para esse turno — edite o existente.' });
+      }
+      const agora = db.nowIso();
+      db.run(
+        'INSERT INTO resumos (prof_id, data, turno, titulo, texto, criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [profId, data, turno, String(body.titulo || '').slice(0, 200), String(body.texto || '').slice(0, 20000), agora, agora]
+      );
+      const id = db.lastId();
+      salvarArquivosAnexo(req.files || [], id);
+      db.logAuditoria('resumo', 'criar', `${usuario.nome} escreveu o resumo de ${data} (T${turno})`);
+      emitirDados('resumos', usuario.nome);
+      res.json({ id });
+    } catch (e) {
+      for (const f of req.files || []) removerArquivo(f.path);
+      res.status(500).json({ erro: String(e.message || e) });
+    }
+  });
+});
+
+/** PUT /api/resumos/observacoes → observação interna do admin sobre um turno (só admin).
+ *  Registrada ANTES de /api/resumos/:id para o Express não tomar "observacoes" por id. */
+app.put('/api/resumos/observacoes', soAdmin, (req, res) => {
+  const usuario = usuarioDaReq(req);
+  const { prof_id, data, turno } = req.body || {};
+  const texto = String((req.body && req.body.texto) || '').slice(0, 5000);
+  const pid = Number(prof_id);
+  const t = Number(turno);
+  if (!pid || !/^\d{4}-\d{2}-\d{2}$/.test(String(data || '')) || ![1, 2].includes(t)) {
+    return res.status(400).json({ erro: 'Informe o profissional, a data (YYYY-MM-DD) e o turno (1 ou 2).' });
+  }
+  if (texto.trim()) {
+    db.run(
+      `INSERT INTO turno_obs_admin (prof_id, data, turno, texto, por, em) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(prof_id, data, turno) DO UPDATE SET texto = excluded.texto, por = excluded.por, em = excluded.em`,
+      [pid, data, t, texto, usuario.nome, db.nowIso()]
+    );
+  } else {
+    db.run('DELETE FROM turno_obs_admin WHERE prof_id = ? AND data = ? AND turno = ?', [pid, data, t]);
+  }
+  db.logAuditoria('resumo', 'obs-admin', `Observação do admin sobre o turno de ${nomeProfissional(pid) || 'profissional #' + pid} em ${data} (T${t}), por ${usuario.nome}`);
+  emitirDados('resumos', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** PUT /api/resumos/:id → a profissional edita título/texto (volta a ficar "não lido"). */
+app.put('/api/resumos/:id', (req, res) => {
+  const usuario = donoDoResumo(req, res);
+  if (!usuario) return;
+  const id = Number(req.params.id);
+  const rows = db.all('SELECT id, prof_id, data, turno FROM resumos WHERE id = ?', [id]);
+  if (!rows.length) return res.status(404).json({ erro: 'Resumo não encontrado.' });
+  if (rows[0].prof_id !== usuario.profissional_id) return res.status(403).json({ erro: 'Você só edita os próprios resumos.' });
+  const { titulo, texto } = req.body || {};
+  db.run('UPDATE resumos SET titulo = ?, texto = ?, atualizado_em = ? WHERE id = ?',
+    [String(titulo || '').slice(0, 200), String(texto || '').slice(0, 20000), db.nowIso(), id]);
+  db.logAuditoria('resumo', 'editar', `${usuario.nome} atualizou o resumo de ${rows[0].data} (T${rows[0].turno})`);
+  emitirDados('resumos', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** DELETE /api/resumos/:id → a profissional exclui o resumo (e os arquivos de disco). */
+app.delete('/api/resumos/:id', (req, res) => {
+  const usuario = donoDoResumo(req, res);
+  if (!usuario) return;
+  const id = Number(req.params.id);
+  const rows = db.all('SELECT id, prof_id, data, turno FROM resumos WHERE id = ?', [id]);
+  if (!rows.length) return res.status(404).json({ erro: 'Resumo não encontrado.' });
+  if (rows[0].prof_id !== usuario.profissional_id) return res.status(403).json({ erro: 'Você só exclui os próprios resumos.' });
+  const anexos = db.all('SELECT caminho FROM resumos_anexos WHERE resumo_id = ?', [id]);
+  db.run('DELETE FROM resumos_anexos WHERE resumo_id = ?', [id]);
+  db.run('DELETE FROM resumos WHERE id = ?', [id]);
+  for (const a of anexos) removerArquivo(a.caminho);
+  db.logAuditoria('resumo', 'excluir', `${usuario.nome} excluiu o resumo de ${rows[0].data} (T${rows[0].turno})`);
+  emitirDados('resumos', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** POST /api/resumos/:id/anexos (multipart) → a profissional anexa fotos/vídeos a mais. */
+app.post('/api/resumos/:id/anexos', (req, res) => {
+  const usuario = donoDoResumo(req, res);
+  if (!usuario) return;
+  const id = Number(req.params.id);
+  const rows = db.all('SELECT id, prof_id FROM resumos WHERE id = ?', [id]);
+  if (!rows.length) return res.status(404).json({ erro: 'Resumo não encontrado.' });
+  if (rows[0].prof_id !== usuario.profissional_id) return res.status(403).json({ erro: 'Você só anexa nos próprios resumos.' });
+  uploadAnexos(req, res, (err) => {
+    if (err) {
+      for (const f of req.files || []) removerArquivo(f.path);
+      return anexosErro(err, res);
+    }
+    salvarArquivosAnexo(req.files || [], id);
+    const n = (req.files || []).length;
+    if (n) db.logAuditoria('resumo', 'editar', `${usuario.nome} anexou ${n} arquivo(s) ao resumo #${id}`);
+    emitirDados('resumos', usuario.nome);
+    res.json({ ok: true, anexados: n });
+  });
+});
+
+/** DELETE /api/resumos/anexos/:id → a profissional remove um anexo ( arquivo + registro ). */
+app.delete('/api/resumos/anexos/:id', (req, res) => {
+  const usuario = donoDoResumo(req, res);
+  if (!usuario) return;
+  const id = Number(req.params.id);
+  const rows = db.all(
+    'SELECT a.id, a.caminho, a.nome_original, r.prof_id FROM resumos_anexos a JOIN resumos r ON r.id = a.resumo_id WHERE a.id = ?',
+    [id]
+  );
+  if (!rows.length) return res.status(404).json({ erro: 'Anexo não encontrado.' });
+  if (rows[0].prof_id !== usuario.profissional_id) return res.status(403).json({ erro: 'Você só remove anexos dos próprios resumos.' });
+  db.run('DELETE FROM resumos_anexos WHERE id = ?', [id]);
+  removerArquivo(rows[0].caminho);
+  db.logAuditoria('resumo', 'excluir', `${usuario.nome} removeu o anexo "${rows[0].nome_original}" (resumo #${id})`);
+  emitirDados('resumos', usuario.nome);
+  res.json({ ok: true });
+});
+
+/** GET /api/resumos/anexos/:id/arquivo → serve a foto/vídeo anexado (cookie da sessão vale). */
+app.get('/api/resumos/anexos/:id/arquivo', (req, res) => {
+  const rows = db.all('SELECT caminho FROM resumos_anexos WHERE id = ?', [Number(req.params.id)]);
+  if (!rows.length) return res.status(404).json({ erro: 'Anexo não encontrado.' });
+  if (!fs.existsSync(rows[0].caminho)) return res.status(404).json({ erro: 'O arquivo não existe mais em disco.' });
+  res.sendFile(rows[0].caminho);
+});
+
+/** POST /api/resumos/:id/marcar-lido → admin abriu o resumo (baixa o indicativo). */
+app.post('/api/resumos/:id/marcar-lido', soAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!db.all('SELECT id FROM resumos WHERE id = ?', [id]).length) return res.status(404).json({ erro: 'Resumo não encontrado.' });
+  db.run('UPDATE resumos SET lido_em = ?, lido_por = ? WHERE id = ?', [db.nowIso(), usuarioDaReq(req).nome, id]);
+  emitirDados('resumo-lido', usuarioDaReq(req).nome);
+  res.json({ ok: true });
+});
+
+/** GET /api/resumos/contagem-nao-lidos → quantos resumos aguardam leitura do admin. */
+app.get('/api/resumos/contagem-nao-lidos', soAdmin, (req, res) => {
+  const n = db.all("SELECT COUNT(*) AS n FROM resumos WHERE lido_em IS NULL OR atualizado_em > lido_em")[0].n;
+  res.json({ naoLidos: n });
+});
+
+// ---------- Configurações da escala ----------
+
+/** GET /api/configuracoes/escala → { mostrarApenasAtualEmDiante } (qualquer logado lê). */
+app.get('/api/configuracoes/escala', (req, res) => {
+  const r = db.all("SELECT valor FROM configuracoes WHERE chave = 'mostrarApenasAtualEmDiante'");
+  res.json({ mostrarApenasAtualEmDiante: r.length ? r[0].valor === '1' : false });
+});
+
+/** PUT /api/configuracoes/escala → admin liga/desliga "apenas hoje em diante" para profissionais. */
+app.put('/api/configuracoes/escala', soAdmin, (req, res) => {
+  const ativo = !!(req.body && req.body.mostrarApenasAtualEmDiante);
+  db.run(
+    `INSERT INTO configuracoes (chave, valor) VALUES ('mostrarApenasAtualEmDiante', ?)
+     ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor`,
+    [ativo ? '1' : '0']
+  );
+  db.logAuditoria('sistema', 'editar', `Configuração "mostrar apenas o dia atual em diante" da escala: ${ativo ? 'ativada' : 'desativada'} (por ${nomeAutor(req)})`);
+  emitirDados('configuracoes', nomeAutor(req));
+  res.json({ mostrarApenasAtualEmDiante: ativo });
+});
+
+// ---------- Painel Admin (KPIs, sessões, backup) ----------
+
+/** GET /api/admin/resumo → KPIs do painel (contas, profissionais, auditoria de hoje, tamanho do banco). */
+app.get('/api/admin/resumo', (req, res) => {
+  const c = { ativas: 0, admins: 0, bloqueadas: 0 };
+  for (const k of db.all('SELECT status, papel FROM contas')) {
+    if (k.status === 'ativa') {
+      c.ativas++;
+      if ((k.papel || 'admin') === 'admin') c.admins++;
+    }
+    if (k.status === 'bloqueada') c.bloqueadas++;
+  }
+  const profissionaisAtivos = db.all('SELECT COUNT(*) AS n FROM profissionais WHERE ativo = 1')[0].n;
+  const inicioHoje = new Date();
+  inicioHoje.setHours(0, 0, 0, 0);
+  const auditoriasHoje = db.all('SELECT COUNT(*) AS n FROM auditoria WHERE ts >= ?', [inicioHoje.toISOString()])[0].n;
+  let tamanhoDb = 0;
+  try { tamanhoDb = fs.statSync(db.DB_PATH).size; } catch { /* banco ainda não gravado em disco */ }
+  res.json({ contas: c, profissionaisAtivos, auditoriasHoje, tamanhoDb });
+});
+
+/** GET /api/admin/sessoes → quem está conectado agora. */
+app.get('/api/admin/sessoes', (req, res) => {
+  const tokenAtual = parseCookies(req).sc_sess;
+  const lista = [...sessoes.entries()].map(([token, s]) => ({
+    sessaoId: token,
+    nome: s.nome,
+    email: s.email,
+    papel: s.papel,
+    profissional_id: s.profissional_id || null,
+    profissional_nome: nomeProfissional(s.profissional_id),
+    desde: s.desde || null,
+    ehAtual: token === tokenAtual,
+  }));
+  lista.sort((a, b) => (b.desde || 0) - (a.desde || 0));
+  res.json(lista);
+});
+
+/** DELETE /api/admin/sessoes/:sessaoId → derruba a sessão de outra pessoa. */
+app.delete('/api/admin/sessoes/:sessaoId', (req, res) => {
+  const token = String(req.params.sessaoId);
+  if (token === parseCookies(req).sc_sess) {
+    return res.status(400).json({ erro: 'Sua própria sessão não pode ser derrubada por aqui.' });
+  }
+  const s = sessoes.get(token);
+  if (!s) return res.status(404).json({ erro: 'Sessão não encontrada (talvez já tenha encerrado).' });
+  sessoes.delete(token);
+  db.logAuditoria('conta', 'editar', `Sessão de ${s.nome} (${s.email}) derrubada por ${nomeAutor(req)}`);
+  res.json({ ok: true });
+});
+
+/** GET /api/admin/backup → baixa o dados.db completo. */
+app.get('/api/admin/backup', (req, res) => {
+  db.save(); // garante que o disco reflita a memória
+  res.setHeader('Content-Disposition', `attachment; filename="backup-escala-${fmtData(new Date())}.db"`);
+  res.type('application/octet-stream');
+  res.sendFile(db.DB_PATH);
 });
 
 // ---------- Gráfico (agregações por período) ----------
