@@ -160,8 +160,11 @@ if (tem('--publicar')) {
   }
   const tag = `v${versao}`;
   rod('git', ['add', '-A']);
-  rod('git', ['commit', '-m', `Release ${tag}`]);
-  rod('git', ['tag', tag]);
+  const commit = spawnSync('git', ['commit', '-m', `Release ${tag}`], { cwd: RAIZ, encoding: 'utf8' });
+  if (commit.status !== 0 && !/nothing to commit|nada (para|a) commit(ar|ar)/i.test(`${commit.stdout}${commit.stderr}`)) {
+    throw new Error(`git commit falhou: ${String(commit.stderr || commit.stdout).trim()}`);
+  }
+  rod('git', ['tag', '-f', tag]);
   rod('git', ['push', 'origin', 'HEAD', '--tags']);
   rod('gh', ['release', 'create', tag, zipPath, '--repo', repo, '--title', `Projeto S.C ${tag}`, '--generate-notes']);
   console.log(`Release ${tag} publicado em https://github.com/${repo}/releases/tag/${tag}`);
