@@ -10,7 +10,18 @@ const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
 const multer = require('multer');
+
+// .env simples (sem dependências): carrega ANTES do db.js, que lê SC_DB_PATH.
+try {
+  for (const linha of fs.readFileSync(path.join(__dirname, '.env'), 'utf8').split(/\r?\n/)) {
+    const m = linha.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+} catch { /* sem .env: usa os padrões */ }
+
 const db = require('./db');
+const { VERSAO, REPO } = require('./versao');
+const atualiza = require('./atualiza');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -184,6 +195,11 @@ app.post('/api/auth/pedido', (req, res) => {
   db.logAuditoria('conta', 'criar', `Novo pedido de acesso: ${nome} (${String(email).trim()})`);
   emitirDados('contas', String(nome).trim());
   res.json({ ok: true });
+});
+
+/** GET /api/version (público) → versão instalada + repo de atualizações configurado. */
+app.get('/api/version', (req, res) => {
+  res.json({ version: VERSAO, repo: REPO });
 });
 
 // ---------- A partir daqui, toda rota /api exige sessão válida ----------
@@ -2585,9 +2601,26 @@ function ipsRedeLocal() {
   return ips;
 }
 
+/** GET /api/admin/atualizacoes/status (só admin) → estado da última checagem de versão. */
+app.get('/api/admin/atualizacoes/status', (req, res) => {
+  res.json(atualiza.status());
+});
+
+/** POST /api/admin/atualizacoes/verificar (só admin) → procura e APLICA a versão nova, se houver. */
+app.post('/api/admin/atualizacoes/verificar', async (req, res) => {
+  const st = await atualiza.verificar({ aplicar: true });
+  if (st.reiniciando) return res.json({ ...st, mensagem: 'Atualização aplicada; o servidor vai reiniciar.' });
+  if (st.erro) return res.status(502).json({ erro: st.erro, ...st });
+  db.logAuditoria('sistema', 'editar', `Verificação de atualizações: versão atual v${VERSAO}`);
+  emitirDados('sistema', nomeAutor(req));
+  return res.json(st);
+});
+
 db.init().then(() => {
   semearAdminPadrao();
   app.listen(PORT, () => {
+    console.log(`Projeto S.C v${VERSAO}`);
+    atualiza.agendarVerificacao();
     console.log(`Escala SC rodando em http://localhost:${PORT}`);
     for (const ip of ipsRedeLocal()) {
       console.log(`  → outros computadores da rede: http://${ip}:${PORT}`);

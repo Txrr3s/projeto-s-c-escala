@@ -53,9 +53,12 @@ export function Admin() {
   const [novaSenhaReset, setNovaSenhaReset] = React.useState('');
   const [modalLimpar, setModalLimpar] = React.useState(false);
   const [segundos, setSegundos] = React.useState(3);
+  const [versaoInfo, setVersaoInfo] = React.useState(null);
+  const [statusUpdate, setStatusUpdate] = React.useState(null);
+  const [verificandoUpdate, setVerificandoUpdate] = React.useState(false);
 
   const carregar = React.useCallback(async () => {
-    const [r, c, p, s, ss, a, cfg] = await Promise.allSettled([
+    const [r, c, p, s, ss, a, cfg, ver, upd] = await Promise.allSettled([
       api('/api/admin/resumo'),
       api('/api/auth/contas'),
       api('/api/auth/pedidos'),
@@ -63,6 +66,8 @@ export function Admin() {
       api('/api/admin/sessoes'),
       api('/api/auditoria'),
       api('/api/configuracoes/escala'),
+      api('/api/version'),
+      api('/api/admin/atualizacoes/status'),
     ]);
     if (r.status === 'fulfilled') setResumo(r.value);
     if (c.status === 'fulfilled') setContas(c.value);
@@ -71,6 +76,8 @@ export function Admin() {
     if (ss.status === 'fulfilled') setSessoes(ss.value);
     if (a.status === 'fulfilled') setAuditoria([...a.value].reverse());
     if (cfg.status === 'fulfilled') setApenasAtualEmDiante(!!cfg.value.mostrarApenasAtualEmDiante);
+    if (ver.status === 'fulfilled') setVersaoInfo(ver.value);
+    if (upd.status === 'fulfilled') setStatusUpdate(upd.value);
   }, []);
 
   React.useEffect(() => { carregar(); }, [carregar, tick]);
@@ -190,6 +197,26 @@ export function Admin() {
         : 'Profissionais voltam a ver a escala completa.');
       bumpTick();
     } catch (err) { toast.error('Erro ao salvar configuração: ' + err.message); }
+  }
+
+  async function verificarAtualizacoes() {
+    setVerificandoUpdate(true);
+    try {
+      const r = await apiPost('/api/admin/atualizacoes/verificar', {});
+      setStatusUpdate(r);
+      if (r.reiniciando) {
+        toast.success('Atualização baixada e conferida — o servidor vai reiniciar sozinho. Aguarde alguns segundos e recarregue a página.');
+      } else if (r.versaoDisponivel) {
+        toast.success(`Nova versão disponível: v${r.versaoDisponivel}.`);
+      } else {
+        toast.success(`Você já está na versão mais recente (v${versaoInfo?.version || statusUpdate?.versaoAtual || ''}).`);
+      }
+    } catch (err) {
+      toast.error('Não foi possível verificar agora: ' + err.message);
+      carregar();
+    } finally {
+      setVerificandoUpdate(false);
+    }
   }
 
   async function baixarBackup() {
@@ -522,6 +549,25 @@ export function Admin() {
           Guarde em um pendrive ou nuvem — se o arquivo principal for perdido, basta colocá-lo de volta na pasta do projeto com o servidor parado.
         </p>
         <Button onClick={baixarBackup}><Icon nome="tray-arrow-down" /> Baixar backup agora</Button>
+      </Card>
+
+      <Card>
+        <h3 className="mb-2 flex items-center gap-2 font-semibold"><Icon nome="arrows-clockwise" /> Versão e atualizações</h3>
+        <p className="mb-3 text-sm leading-relaxed text-muted-foreground">
+          Versão instalada: <strong className="text-foreground">v{versaoInfo?.version || statusUpdate?.versaoAtual || '—'}</strong>
+          {versaoInfo?.repo || statusUpdate?.repo
+            ? <> · atualizações vêm de <code className="font-mono text-[13px]">github.com/{versaoInfo?.repo || statusUpdate?.repo}</code></>
+            : <> · nenhum repositório de atualizações configurado (defina <code className="font-mono text-[13px]">SC_GITHUB_REPO</code> no <code className="font-mono text-[13px]">.env</code>)</>}
+          {statusUpdate?.versaoDisponivel ? <> · nova versão disponível: <strong className="text-foreground">v{statusUpdate.versaoDisponivel}</strong></> : null}
+          {statusUpdate?.ultimaVerificacao ? <> · última verificação: {new Date(statusUpdate.ultimaVerificacao).toLocaleString('pt-BR')}</> : null}
+        </p>
+        {statusUpdate?.erro ? <p className="mb-3 text-sm text-destructive">{statusUpdate.erro}</p> : null}
+        <Button onClick={verificarAtualizacoes} disabled={verificandoUpdate || !statusUpdate?.repo}>
+          <Icon nome="arrows-clockwise" /> {verificandoUpdate ? 'Verificando…' : 'Verificar atualizações agora'}
+        </Button>
+        <p className="mt-2 text-[13px] text-muted-foreground">
+          Ao abrir, o app verifica sozinho se há versão nova no GitHub e atualiza sem tocar nos dados deste PC (dados.db e anexos ficam como estão).
+        </p>
       </Card>
 
       <Card className="border-destructive/40">

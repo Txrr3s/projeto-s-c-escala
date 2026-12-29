@@ -3,3 +3,8 @@ dados.db
 *.db
 *.db-journal
 *.png
+.env
+dist/
+.release/
+.update/
+uploads/
