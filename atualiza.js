@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
+const { Readable } = require('stream');
 const { VERSAO, REPO, AUTO_UPDATE, compararVersoes } = require('./versao');
 
 const RAIZ = __dirname;
@@ -49,16 +50,19 @@ async function baixarArquivo(url, destino) {
   const hash = crypto.createHash('sha256');
   const ws = fs.createWriteStream(destino);
   let recebidos = 0;
+  // O fetch do Node 20 entrega res.body como ReadableStream (WHATWG), não como
+  // stream do Node — converte com Readable.fromWeb antes de usar .on/.pipe.
+  const body = Readable.fromWeb(res.body);
   await new Promise((resolve, reject) => {
-    res.body.on('data', (chunk) => {
+    body.on('data', (chunk) => {
       recebidos += chunk.length;
       hash.update(chunk);
       if (total && recebidos > total + 1024 * 1024) reject(new Error('Download maior que o esperado — abortado.'));
     });
-    res.body.pipe(ws);
+    body.pipe(ws);
     ws.on('finish', resolve);
     ws.on('error', reject);
-    res.body.on('error', reject);
+    body.on('error', reject);
   });
   return { sha256: hash.digest('hex'), bytes: recebidos };
 }
