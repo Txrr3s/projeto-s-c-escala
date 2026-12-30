@@ -3,9 +3,11 @@
  *
  * Ao abrir o app (agendarVerificacao), o servidor consulta o release mais
  * recente; havendo versão nova, baixa o zip, confere o sha256, extrai num
- * staging e dispara scripts/aplica-update.ps1 (processo solto) para trocar
- * os arquivos DEPOIS que este processo morrer — e reiniciar o servidor.
- * Os dados locais (dados.db, uploads/, .env) nunca são tocados.
+ * staging e dispara scripts/aplica-update.ps1 via TAREFA AGENDADA do Windows
+ * (processo totalmente solto, independente deste processo e do console) para
+ * trocar os arquivos DEPOIS que este processo morrer — e reiniciar o servidor.
+ * Spawn direto (mesmo detached) morria junto com o pai em testes; a tarefa
+ * agendada não. Os dados locais (dados.db, uploads/, .env) nunca são tocados.
  * Qualquer falha é só registrada: o app segue na versão atual.
  */
 const fs = require('fs');
@@ -17,6 +19,7 @@ const { VERSAO, REPO, AUTO_UPDATE, compararVersoes } = require('./versao');
 
 const RAIZ = __dirname;
 const DIR_UPDATE = path.join(RAIZ, '.update');
+const TAREFA_NOME = 'EscalaAutoAtualizacao';
 
 const estado = {
   versaoAtual: VERSAO,
@@ -118,12 +121,32 @@ async function verificar({ aplicar = false } = {}) {
     }
 
     const script = path.join(RAIZ, 'scripts', 'aplica-update.ps1');
-    const ps = spawn('powershell', [
-      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
-      '-AppDir', RAIZ, '-Staging', staging, '-PidToWait', String(process.pid),
-      '-NodeExe', process.execPath, '-Port', String(process.env.PORT || 3000),
-    ], { detached: true, stdio: 'ignore', windowsHide: true });
-    ps.unref();
+    const porta = String(process.env.PORT || 3000);
+    // Disparo via Tarefa Agendada do Windows (processo solto de verdade):
+    // spawn direto do Node — detached ou não — morria junto com este processo
+    // ou com o console (testado); a tarefa sobrevive aos dois. Um .cmd wrapper
+    // com os caminhos entre aspas resolve pastas com espaço; o cmdlet
+    // Register-ScheduledTask grava a definição em XML (sem problema de aspas).
+    const wrapper = path.join(DIR_UPDATE, 'dispara-update.cmd');
+    fs.writeFileSync(wrapper, [
+      '@echo off',
+      `powershell -NoProfile -ExecutionPolicy Bypass -File "${script}" -AppDir "${RAIZ}" -Staging "${staging}" -PidToWait ${process.pid} -NodeExe "${process.execPath}" -Port ${porta}`,
+      '',
+    ].join('\r\n'), 'utf8');
+    const escPs = (s) => String(s).replace(/'/g, "''");
+    const psCmd = [
+      `$a = New-ScheduledTaskAction -Execute '${escPs(wrapper)}'`,
+      `$t = New-ScheduledTaskTrigger -Once -At ([DateTime]::Now.AddYears(1))`,
+      `$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)`,
+      `Register-ScheduledTask -TaskName '${TAREFA_NOME}' -Action $a -Trigger $t -Settings $s -Force | Out-Null`,
+      `Start-ScheduledTask -TaskName '${TAREFA_NOME}'`,
+    ].join('; ');
+    const registro = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psCmd], {
+      windowsHide: true, encoding: 'utf8', timeout: 60000,
+    });
+    if (registro.error || registro.status !== 0) {
+      throw new Error(`Não consegui agendar o aplicador (tarefa do Windows): ${String(registro.stderr || (registro.error && registro.error.message) || '').trim().slice(0, 200)}`);
+    }
     estado.reiniciando = true;
     console.log(`Atualização para v${versaoNova} baixada e conferida — o aplicador vai trocar os arquivos e reiniciar o servidor.`);
     // Dá tempo de a resposta HTTP sair antes de este processo morrer.

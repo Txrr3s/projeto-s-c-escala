@@ -11,6 +11,8 @@ param(
   [string]$Port = '3000'
 )
 $ErrorActionPreference = 'Stop'
+# Esta tarefa do Windows é de um disparo só: remove a própria definição.
+try { Unregister-ScheduledTask -TaskName 'EscalaAutoAtualizacao' -Confirm:$false -ErrorAction SilentlyContinue } catch {}
 $updateDir = Join-Path $AppDir '.update'
 New-Item -ItemType Directory -Force -Path $updateDir | Out-Null
 $log = Join-Path $updateDir 'update.log'

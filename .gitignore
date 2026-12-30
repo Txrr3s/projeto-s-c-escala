@@ -11,3 +11,4 @@ uploads/
 # Artefatos gerados por cada release (não versionar na fonte):
 atualizacao.json
 COMO-INSTALAR.txt
+runtime/
